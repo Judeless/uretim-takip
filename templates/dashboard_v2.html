@@ -951,7 +951,7 @@
         .hp-gun .hp-liste { flex: 1; }
         .hp-gun.bugun { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
         .hp-gun.gecmis .hp-gun-bas { color: var(--dim); }
-        /* Erişim Kaydı (2026-12-01) */
+        {% if erisim_log_gorur %}{# erişim kaydı stilleri — yalnız yetkiliye #}
         #page-erisim-log .panel-header { flex-wrap: wrap; gap: 8px; }
         #page-erisim-log .panel-header h3 { white-space: nowrap; }
         .el-ust { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -980,6 +980,7 @@
         .el-bos { text-align: center; color: var(--muted); font-size: .8rem; padding: 16px; }
         .el-not { padding: 6px 20px 16px; font-size: .74rem; color: var(--dim); }
         @media (max-width: 700px) { .el-cihaz, .el-tablo th:last-child { display: none; } .el-kim { width: auto; } }
+        {% endif %}
         /* İtalya sütunu (2026-12-01): haftanın kartları, günlerden ayrı dursun */
         .hp-gun.italya { background: var(--primary-soft); border-style: dashed; border-color: var(--primary-line); }
         .hp-gun.italya .hp-gun-bas { color: var(--text); }
@@ -6224,9 +6225,10 @@ window.__I18N_SOZLUK__ = {
                 <div class="nav-group-govde">
                 <a class="nav-item" data-sayfa="kullanicilar" data-admin-only="1" onclick="sayfaAc('kullanicilar')">
                     <span class="nav-icon">👤</span> Kullanıcılar</a>
-                <!-- Erişim kaydı (2026-12-01): admin rolü yetmez, yalnız PANEL_KU.erisim_log -->
+                {% if erisim_log_gorur %}{# Erişim kaydı: başka kullanıcının HTML'ine hiç yazılmaz #}
                 <a class="nav-item" data-sayfa="erisim-log" onclick="sayfaAc('erisim-log')" style="display:none">
                     <span class="nav-icon">🕵</span> Erişim Kaydı</a>
+                {% endif %}
                 </div>
             </div>
 
@@ -9274,9 +9276,7 @@ window.__I18N_SOZLUK__ = {
                 </div>
             </section>
 
-            <!-- ERİŞİM KAYDI (kullanıcı 2026-12-01): "sadece benim görebileceğim bir log sayfası;
-                 hangi kullanıcının ne zaman girip dashboard'da neye baktığını göreyim".
-                 Uç: /api/panel/erisim_log (app.erisim_log_gorur — admin rolü yetmez). -->
+            {% if erisim_log_gorur %}{# ERİŞİM KAYDI (2026-12-01) — yalnız app.erisim_log_gorur; diğerlerine hiç yazılmaz #}
             <section class="page" id="page-erisim-log">
                 <div class="panel-card">
                     <div class="panel-header">
@@ -9299,6 +9299,7 @@ window.__I18N_SOZLUK__ = {
                     <div class="el-not" id="el-not">Bu sayfayı yalnız sen görürsün. Süre, bir sonraki sayfaya geçişe ya da sekmenin arka plana gitmesine kadar geçen yaklaşık zamandır.</div>
                 </div>
             </section>
+            {% endif %}
 
         </main>
     </div>
@@ -10390,7 +10391,7 @@ window.__I18N_SOZLUK__ = {
                         : (sayfa === 'as400-transfer') ? 'page-as400-transfer'
                         : (sayfa === 'as400-planlama') ? 'page-as400-planlama'
                         : (sayfa === 'kullanicilar') ? 'page-kullanicilar'
-                        : (sayfa === 'erisim-log') ? 'page-erisim-log'
+                        {% if erisim_log_gorur %}: (sayfa === 'erisim-log') ? 'page-erisim-log'{% endif %}
                         : (sayfa === 'zaman-cizelgesi') ? 'page-zaman-cizelgesi'
                         : (sayfa === 'durus-sebepleri') ? 'page-durus-sebepleri'
                         : (sayfa === 'durus-analizi') ? 'page-durus-analizi'
@@ -10406,6 +10407,12 @@ window.__I18N_SOZLUK__ = {
                         : (sayfa === 'kod-sorgu') ? 'page-kod-sorgu'
                         : (sayfa === 'eksik-analizi') ? 'page-eksik-analizi'
                         : 'page-ozet';   // bilinmeyen değer → güvenli varsayılan (özet)
+            if (hedefId === 'page-ozet' && sayfa !== 'ozet') {
+                // Bilinmeyen / bu kullanıcının HTML'inde olmayan sayfa (#adres elle yazılmış):
+                // tam olarak özete düş — adı üst şeritte görünmesin, yenilemede geri gelmesin
+                sayfa = 'ozet'; aktifSayfa = sayfa;
+                try { localStorage.setItem('dbv2_sayfa', sayfa); } catch (e) { }
+            }
             document.querySelectorAll('.page').forEach(function (p) {
                 p.classList.toggle('active', p.id === hedefId);
             });
@@ -10471,7 +10478,7 @@ window.__I18N_SOZLUK__ = {
             // logları buraya taşındı; teyit sayfası açılmadan da güncel olmalı)
             if (sayfa === 'as400-transfer') as4SabahYukle();
             if (sayfa === 'kullanicilar') yukleKullanicilar();
-            if (sayfa === 'erisim-log') elSekmeAcildi();
+            {% if erisim_log_gorur %}if (sayfa === 'erisim-log') elSekmeAcildi();{% endif %}
             if (sayfa === 'ariza-onay') arizaKuyrukYukle();
             window.scrollTo(0, 0);
             // GERİ TUŞU (kullanıcı 2026-10-26): panel tek sayfa — ana ekran uygulamasında
@@ -10554,12 +10561,14 @@ window.__I18N_SOZLUK__ = {
                 bc.innerHTML = 'AS400 ▸ <b>Kod Sorgu</b>';
             } else if (aktifSayfa === 'eksik-analizi') {
                 bc.innerHTML = 'AS400 ▸ <b>Eksik Analizi</b>';
+            {% if erisim_log_gorur %}
             } else if (aktifSayfa === 'erisim-log') {
                 bc.innerHTML = 'Sistem ▸ <b>Erişim Kaydı</b>';
+            {% endif %}
             } else {
                 bc.innerHTML = '<b>' + esc(aktifSayfa) + '</b>';
             }
-            // Erişim kaydı: metin ŞİMDİ okunur (çeviri motoru henüz dokunmadan → hep Türkçe)
+            // Sayfa görüntüleme bildirimi: metin ŞİMDİ okunur (çeviri motoru dokunmadan → hep Türkçe)
             erisimBildir(aktifSayfa, bc.textContent);
         }
 
@@ -24559,8 +24568,9 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
         }
 
         function panelSayfaIzinli(sayfa) {
-            // Erişim kaydı: ADMIN ROLÜ YETMEZ — yalnız sunucunun işaretlediği kişi (2026-12-01)
+            {% if erisim_log_gorur %}// Admin rolü yetmez — yalnız sunucunun işaretlediği kişi (2026-12-01)
             if (sayfa === 'erisim-log') return !!(window.PANEL_KU && window.PANEL_KU.erisim_log);
+            {% endif %}
             // 'AS400 İşlemler' grubu TEK izinle yönetilir: as400-teyit izni olan
             // teyit + 02'den aktarım + planlama sayfalarını görür (2026-07-23).
             if (sayfa === 'as400-transfer' || sayfa === 'as400-planlama') sayfa = 'as400-teyit';
@@ -24616,7 +24626,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                 el.style.display = admin ? '' : 'none';
             });
             var ngs = document.getElementById('ng-sistem');
-            if (ngs) ngs.style.display = (admin || panelSayfaIzinli('erisim-log')) ? 'block' : 'none';
+            if (ngs) ngs.style.display = (admin{% if erisim_log_gorur %} || panelSayfaIzinli('erisim-log'){% endif %}) ? 'block' : 'none';
             // Harici izne bağlı linkler (Rapor Paylaş → raporlar izni)
             document.querySelectorAll('[data-ext-izin]').forEach(function (el) {
                 var iz = el.getAttribute('data-ext-izin');
@@ -24681,7 +24691,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             }
         });
 
-        // ── Erişim Kaydı sayfası (yalnız PANEL_KU.erisim_log) ──
+        {% if erisim_log_gorur %}
+        // ── Erişim Kaydı sayfası: kodu yalnız yetkilinin sayfasına yazılır (Jinja) ──
         var _el = { veri: null };
         var EL_OLAY = { giris: '🔑 Giriş yaptı', giris_hata: '⛔ Hatalı giriş', cikis: '⎋ Çıkış yaptı', acilis: '🖥 Paneli açtı' };
         function elSekmeAcildi() {
@@ -24809,6 +24820,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             if (not) not.textContent = 'Bu sayfayı yalnız sen görürsün. Kayıtlar ' + (d.sakla_gun || 180) +
                 ' gün saklanır. Süre, bir sonraki sayfaya geçişe ya da sekmenin arka plana gitmesine kadar geçen yaklaşık zamandır.';
         }
+        {% endif %}
 
         function panelCikis() {
             // Son sayfanın süresi çıkışta bitsin (çıkıştan sonraki 'gizli' bildirimi oturumsuz düşer)

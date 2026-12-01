@@ -316,10 +316,9 @@ def panel_kullanici():
 # ═══ PANEL ERİŞİM KAYDI (kullanıcı 2026-12-01) ═══
 # "Sadece benim görebileceğim bir log sayfası; hangi kullanıcının ne zaman girip
 # dashboard'da neye baktığını göreyim." Görüntüleyen ADMIN ROLÜNDEN BAĞIMSIZ, adıyla
-# sabit (diğer yöneticiler görmez). Başka kurulum/kişi için COFLE_ERISIM_LOG_GORUR
-# ortam değişkeni (virgülle kullanıcı adları) bu listenin yerine geçer.
-_ERISIM_LOG_GORUR = {k.strip().lower() for k in
-                     (os.environ.get('COFLE_ERISIM_LOG_GORUR') or 'emre.dogutekin').split(',') if k.strip()}
+# sabit: YALNIZ emre.dogutekin (kullanıcı 2026-12-01 "sadece emre doğutekin görsün").
+# Ortam değişkeni / ayar dosyasıyla genişletilemez — bilerek koda gömülü.
+_ERISIM_LOG_GORUR = frozenset({'emre.dogutekin'})
 _ERISIM_SAKLA_GUN = 180
 _ERISIM_OLAYLAR = ('giris', 'giris_hata', 'cikis', 'acilis', 'sayfa', 'gizli')
 _erisim_son = {}            # (kullanici_id, sekme) → (olay, baslik, zaman): çift gönderimi yut
@@ -2526,7 +2525,9 @@ def dashboard_sayfasi():
         'izinler': ku['izinler'],
         'sifre_gecici': ku['sifre_gecici'],
         'erisim_log': erisim_log_gorur(ku),    # Erişim Kaydı sayfası yalnız buna açık
-    }, ensure_ascii=False))
+    }, ensure_ascii=False),
+        # Diğer kullanıcılarda menü / sayfa / sayfa kodu HTML'e HİÇ yazılmaz (kullanıcı 2026-12-01)
+        erisim_log_gorur=erisim_log_gorur(ku))
 
 
 @app.route('/dashboard/onizleme')
