@@ -951,6 +951,40 @@
         .hp-gun .hp-liste { flex: 1; }
         .hp-gun.bugun { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
         .hp-gun.gecmis .hp-gun-bas { color: var(--dim); }
+        /* Erişim Kaydı (2026-12-01) */
+        #page-erisim-log .panel-header { flex-wrap: wrap; gap: 8px; }
+        #page-erisim-log .panel-header h3 { white-space: nowrap; }
+        .el-ust { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .el-ust select { min-height: 34px; padding: 5px 10px; width: auto; }
+        .el-ust .btn { padding: 5px 12px; font-size: .78rem; }
+        .el-cb { display: flex; gap: 5px; align-items: center; font-size: .78rem; color: var(--muted); cursor: pointer; }
+        .el-ozet { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; padding: 12px 20px 4px; }
+        .el-ozet:empty { display: none; }
+        .el-kart { text-align: left; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--card-border);
+                   border-radius: 10px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+        .el-kart:hover { border-color: var(--primary-line); }
+        .el-kart-ust { display: flex; justify-content: space-between; gap: 8px; font-size: .84rem; }
+        .el-kart-ust span { color: var(--muted); font-size: .74rem; white-space: nowrap; }
+        .el-kart-say { font-size: .74rem; color: var(--muted); }
+        .el-kart-sayfa { font-size: .74rem; color: var(--text); }
+        .el-kart-sayfa span { color: var(--muted); }
+        .el-liste { padding: 8px 20px 4px; }
+        .el-tablo td, .el-tablo th { text-align: left; font-size: .8rem; }
+        .el-tablo tr.el-gun td { background: var(--primary-soft); font-weight: 800; font-size: .76rem; color: var(--text); }
+        .el-tablo tr.el-giris td, .el-tablo tr.el-cikis td { background: rgba(127, 127, 127, .05); }
+        .el-saat { width: 56px; font-variant-numeric: tabular-nums; color: var(--muted); }
+        .el-kim { width: 160px; font-weight: 700; white-space: nowrap; }
+        .el-sure { width: 70px; color: var(--muted); white-space: nowrap; }
+        .el-cihaz { width: 210px; color: var(--dim); font-size: .74rem !important; white-space: nowrap; }
+        .el-ok { color: var(--muted); }
+        .el-bos { text-align: center; color: var(--muted); font-size: .8rem; padding: 16px; }
+        .el-not { padding: 6px 20px 16px; font-size: .74rem; color: var(--dim); }
+        @media (max-width: 700px) { .el-cihaz, .el-tablo th:last-child { display: none; } .el-kim { width: auto; } }
+        /* İtalya sütunu (2026-12-01): haftanın kartları, günlerden ayrı dursun */
+        .hp-gun.italya { background: var(--primary-soft); border-style: dashed; border-color: var(--primary-line); }
+        .hp-gun.italya .hp-gun-bas { color: var(--text); }
+        .hp-bayrak { display: inline-flex; vertical-align: -1px; margin-right: 4px; }
+        .hp-bayrak svg { width: 15px; height: 10px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border); }
         .hp-gun-bas { display: flex; justify-content: space-between; font-size: .76rem; font-weight: 800;
                       color: var(--muted); letter-spacing: .03em; }
         .hp-kart { border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 8px;
@@ -6190,6 +6224,9 @@ window.__I18N_SOZLUK__ = {
                 <div class="nav-group-govde">
                 <a class="nav-item" data-sayfa="kullanicilar" data-admin-only="1" onclick="sayfaAc('kullanicilar')">
                     <span class="nav-icon">👤</span> Kullanıcılar</a>
+                <!-- Erişim kaydı (2026-12-01): admin rolü yetmez, yalnız PANEL_KU.erisim_log -->
+                <a class="nav-item" data-sayfa="erisim-log" onclick="sayfaAc('erisim-log')" style="display:none">
+                    <span class="nav-icon">🕵</span> Erişim Kaydı</a>
                 </div>
             </div>
 
@@ -7084,6 +7121,7 @@ window.__I18N_SOZLUK__ = {
                             Operatör Forge'daki makinede vardiya açar; otonom bakım formu ve arıza talebi bakıma o makinenin
                             <b>bakım koduyla</b> gider. Eşleşmesi olmayan makine için bakıma hiçbir şey gitmez.
                             Birden fazla Forge makinesi aynı bakım makinesine bağlanabilir. Seçim anında kaydedilir.
+                            Listede soluk görünen <b>"bakımda PASİF"</b> kartlar seçilemez — doğru makine pasifse bakımın o kartı aktif etmesi gerekir.
                         </div>
                         <div id="es-liste"><div class="yukleniyor">Yükleniyor…</div></div>
                     </div>
@@ -7115,7 +7153,7 @@ window.__I18N_SOZLUK__ = {
                     <div id="hp-alan" class="hp-alan" style="display:none">
                         <div class="hp-ust">
                             <b>📅 Haftalık önemli referanslar</b>
-                            <span class="hp-alt">soldan referans oluştur, güne sürükle · bitince ✓</span>
+                            <span class="hp-alt">soldan referans oluştur, güne ya da İtalya sütununa sürükle · bitince ✓</span>
                             <div class="hp-nav">
                                 <button class="btn btn-ghost" onclick="hpHafta(-1)">◀ Önceki</button>
                                 <button class="btn btn-ghost" onclick="hpHafta(0)">Bu hafta</button>
@@ -7145,7 +7183,6 @@ window.__I18N_SOZLUK__ = {
                                 <div id="hp-ie" class="hp-liste hp-ie-liste"></div>
                                 <div class="hp-yan-bas"><span>Atanmamış</span> <span id="hp-havuz-say"></span></div>
                                 <div id="hp-havuz" class="hp-liste hp-havuz hp-hedef" data-gun=""></div>
-                                <div id="hp-devreden"></div>
                             </aside>
                             <div id="hp-haftalar"></div>
                         </div>
@@ -9237,6 +9274,32 @@ window.__I18N_SOZLUK__ = {
                 </div>
             </section>
 
+            <!-- ERİŞİM KAYDI (kullanıcı 2026-12-01): "sadece benim görebileceğim bir log sayfası;
+                 hangi kullanıcının ne zaman girip dashboard'da neye baktığını göreyim".
+                 Uç: /api/panel/erisim_log (app.erisim_log_gorur — admin rolü yetmez). -->
+            <section class="page" id="page-erisim-log">
+                <div class="panel-card">
+                    <div class="panel-header">
+                        <h3>🕵 Erişim Kaydı</h3>
+                        <div class="el-ust">
+                            <select id="el-gun" onchange="elYukle()" title="Dönem">
+                                <option value="1">Bugün</option>
+                                <option value="7" selected>Son 7 gün</option>
+                                <option value="30">Son 30 gün</option>
+                                <option value="90">Son 90 gün</option>
+                                <option value="180">Son 180 gün</option>
+                            </select>
+                            <select id="el-kim" onchange="elYukle()" title="Kullanıcı"><option value="">Tüm kullanıcılar</option></select>
+                            <label class="el-cb"><input type="checkbox" id="el-ben" onchange="elBenDegis()"> <span>Kendi kayıtlarımı gizle</span></label>
+                            <button class="btn btn-ghost" onclick="elYukle()">↻ Yenile</button>
+                        </div>
+                    </div>
+                    <div id="el-ozet" class="el-ozet"></div>
+                    <div id="el-liste" class="el-liste"><div class="el-bos">Yükleniyor…</div></div>
+                    <div class="el-not" id="el-not">Bu sayfayı yalnız sen görürsün. Süre, bir sonraki sayfaya geçişe ya da sekmenin arka plana gitmesine kadar geçen yaklaşık zamandır.</div>
+                </div>
+            </section>
+
         </main>
     </div>
 
@@ -10327,6 +10390,7 @@ window.__I18N_SOZLUK__ = {
                         : (sayfa === 'as400-transfer') ? 'page-as400-transfer'
                         : (sayfa === 'as400-planlama') ? 'page-as400-planlama'
                         : (sayfa === 'kullanicilar') ? 'page-kullanicilar'
+                        : (sayfa === 'erisim-log') ? 'page-erisim-log'
                         : (sayfa === 'zaman-cizelgesi') ? 'page-zaman-cizelgesi'
                         : (sayfa === 'durus-sebepleri') ? 'page-durus-sebepleri'
                         : (sayfa === 'durus-analizi') ? 'page-durus-analizi'
@@ -10407,6 +10471,7 @@ window.__I18N_SOZLUK__ = {
             // logları buraya taşındı; teyit sayfası açılmadan da güncel olmalı)
             if (sayfa === 'as400-transfer') as4SabahYukle();
             if (sayfa === 'kullanicilar') yukleKullanicilar();
+            if (sayfa === 'erisim-log') elSekmeAcildi();
             if (sayfa === 'ariza-onay') arizaKuyrukYukle();
             window.scrollTo(0, 0);
             // GERİ TUŞU (kullanıcı 2026-10-26): panel tek sayfa — ana ekran uygulamasında
@@ -10489,9 +10554,13 @@ window.__I18N_SOZLUK__ = {
                 bc.innerHTML = 'AS400 ▸ <b>Kod Sorgu</b>';
             } else if (aktifSayfa === 'eksik-analizi') {
                 bc.innerHTML = 'AS400 ▸ <b>Eksik Analizi</b>';
+            } else if (aktifSayfa === 'erisim-log') {
+                bc.innerHTML = 'Sistem ▸ <b>Erişim Kaydı</b>';
             } else {
                 bc.innerHTML = '<b>' + esc(aktifSayfa) + '</b>';
             }
+            // Erişim kaydı: metin ŞİMDİ okunur (çeviri motoru henüz dokunmadan → hep Türkçe)
+            erisimBildir(aktifSayfa, bc.textContent);
         }
 
         function sidebarAc(force, sessiz) {
@@ -10631,9 +10700,9 @@ window.__I18N_SOZLUK__ = {
                 '<span style="color:var(--dim)">Sayılan depolar — TK2: ' + esc((d.depolar.TK2 || []).join('+')) + ' · TK1: ' + esc((d.depolar.TK1 || []).join('+')) +
                 ' · alt eksik derinliği ' + d.derinlik + '. Stok liste sırasıyla dağıtılır (üstteki satır önce alır).</span></div>' +
                 '<div class="table-wrap" style="padding:0 20px 14px;max-height:65vh;overflow:auto"><table class="admin-table"><thead><tr>' +
-                '<th>#</th><th>Kod</th><th style="text-align:right">İhtiyaç</th><th style="text-align:right" title="Ürünün açık launch\'ı — alt parçaları REP\'e çekilmiş, ihtiyaçtan düşülür">Launch</th>' +
-                '<th style="text-align:right" title="Liste sırasıyla dağıtılan stokla bu üründen kaç adet yapılabilir (ihtiyaçla sınırlı)">Yapılabilir</th>' +
-                '<th style="text-align:right" title="Listedeki diğer ürünlerden bağımsız: serbest stokla bu üründen en fazla kaç adet çıkar">Stokla en fazla</th>' +
+                '<th>#</th><th>Kod</th><th style="text-align:right">İhtiyaç</th><th style="text-align:right" title="Ürünün açık launch\'ı — malzemesi REP\'te GERÇEKTEN var mı kontrol edilir: parça yokken alınmış launch (REP dolu, kaynak depo eksi) eksik görünür">Launch</th>' +
+                '<th style="text-align:right" title="Liste sırasıyla dağıtılan stokla (launch\'lı kısım için REP\'teki gerçek stok dahil) bu üründen kaç adet yapılabilir — ihtiyaçla sınırlı">Yapılabilir</th>' +
+                '<th style="text-align:right" title="Listedeki diğer ürünlerden bağımsız: serbest stok + bu ürünün launch\'ına ayrılmış gerçek REP stoğuyla en fazla kaç adet çıkar">Stokla en fazla</th>' +
                 '<th>Satın alma eksikleri</th><th>Üretim eksikleri <span style="font-weight:400;color:var(--dim)">(← = onu üretmek için eksik)</span></th><th>Durum</th></tr></thead><tbody>' +
                 sat.map(function (r) {
                     var c = eaHucre(r), dr = EA_DURUM[r.durum] || ['', 'var(--muted)'];
@@ -15309,6 +15378,14 @@ window.__I18N_SOZLUK__ = {
                     isEmri: [], refler: [] };
         var _hpSurukle = null, _hpSonBirakma = 0;
         var HP_GUN_AD = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+        // İTALYA SÜTUNU (kullanıcı 2026-12-01): "çarşamba günlerinin yanına bir sütun daha;
+        // haftalık olarak İtalya için üretilmesi gereken kodları oraya ekleyeyim". Kart
+        // kolon='italya', tarih = haftanın pazartesisi; Çarşamba'dan hemen sonra çizilir.
+        var HP_IT = 'italya', HP_IT_SONRA = 2;      // 2 = Çar (HP_GUN_AD indeksi)
+        var HP_BAYRAK = '<span class="hp-bayrak" aria-hidden="true"><svg viewBox="0 0 18 12"><rect width="18" height="12" rx="1.5" fill="#fff"/>' +
+                        '<rect width="6" height="12" fill="#009246"/><rect x="12" width="6" height="12" fill="#ce2b37"/></svg></span>';
+        // Kartın yeri: gün kartı 'YYYY-MM-DD', İtalya kartı 'YYYY-MM-DD|italya', atanmamış ''
+        function hpYer(x) { return (x.tarih || '') + (x.kolon ? '|' + x.kolon : ''); }
         var HP_KARAR = { 'TALIMAT VER': 'malzeme tam', 'KISMI': 'malzeme kısmi', 'MALZEME YOK': 'malzeme yok',
                          'LAUNCH VAR': 'launch’ta', 'GEREK YOK': 'açık ihtiyaç yok', 'KONTROL DISI': 'kontrol dışı' };
         function hpAcikMi() { return aktifBolum === 'montaj' && aktifLokasyon === 'TK2'; }
@@ -15368,7 +15445,7 @@ window.__I18N_SOZLUK__ = {
                 .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                 .then(function (res) {
                     if (!res.ok) throw new Error(res.j.hata || 'HTTP hata');
-                    _hp.kartlar = (res.j.satirlar || []).concat(res.j.devreden || [], res.j.havuz || []);
+                    _hp.kartlar = (res.j.satirlar || []).concat(res.j.havuz || []);
                     _hp.bugun = res.j.bugun || isoTarih(new Date()); _hp.bas = res.j.bas || _hp.bas;
                     if (!_hpSurukle || !_hpSurukle.hayalet) hpCiz();   // sürükleme sürerken altını oyma
                 }).catch(function (e) {
@@ -15378,32 +15455,39 @@ window.__I18N_SOZLUK__ = {
         function hpSirala(a, b) { return ((a.sira || 0) - (b.sira || 0)) || (a.id - b.id); }
         function hpGunleri() {      // panoda görünen iş günleri (iki hafta)
             var gunSay = hpCmt() ? 6 : 5, l = [];
-            for (var w = 0; w < 2; w++) for (var i = 0; i < gunSay; i++) l.push({ t: hpGunEkle(_hp.bas, 7 * w + i), ad: HP_GUN_AD[i] });
+            for (var w = 0; w < 2; w++) for (var i = 0; i < gunSay; i++)
+                l.push({ t: hpGunEkle(_hp.bas, 7 * w + i), ad: HP_GUN_AD[i], i: i, pzt: hpGunEkle(_hp.bas, 7 * w) });
             return l;
         }
         function hpCiz() {
             var kutu = document.getElementById('hp-haftalar'); if (!kutu || !_hp.bas) return;
-            var gunSay = hpCmt() ? 6 : 5, gunler = {}, havuz = [], devreden = [];
+            var gunSay = hpCmt() ? 6 : 5, yerler = {}, havuz = [];
             _hp.kartlar.forEach(function (s) {
                 if (!s.tarih) havuz.push(s);
-                else if (s.tarih < _hp.bas) { if (s.durum !== 'tamam') devreden.push(s); }
-                else (gunler[s.tarih] = gunler[s.tarih] || []).push(s);
+                else (yerler[hpYer(s)] = yerler[hpYer(s)] || []).push(s);
             });
-            Object.keys(gunler).forEach(function (k) { gunler[k].sort(hpSirala); });
+            Object.keys(yerler).forEach(function (k) { yerler[k].sort(hpSirala); });
             havuz.sort(hpSirala);
-            devreden.sort(function (a, b) { return a.tarih < b.tarih ? -1 : (a.tarih > b.tarih ? 1 : hpSirala(a, b)); });
+            var sutun = function (sinif, gun, kolon, baslik, ipucu, liste) {
+                var biten = liste.filter(function (s) { return s.durum === 'tamam'; }).length;
+                return '<div class="hp-gun hp-hedef' + sinif + '" data-gun="' + gun + '"' + (kolon ? ' data-kolon="' + kolon + '"' : '') +
+                           (ipucu ? ' title="' + ipucu + '"' : '') + '>' +
+                       '<div class="hp-gun-bas"><span>' + baslik + '</span>' +
+                          '<span title="biten / toplam">' + (liste.length ? biten + '/' + liste.length : '') + '</span></div>' +
+                       '<div class="hp-liste">' + liste.map(hpKartHtml).join('') + '</div></div>';
+            };
             var h = '';
             for (var w = 0; w < 2; w++) {
                 var pzt = hpGunEkle(_hp.bas, 7 * w);
                 h += '<div class="hp-hafta-bas">' + hpHaftaNo(pzt) + '. hafta · ' + hpKisa(pzt) + ' – ' + hpKisa(hpGunEkle(pzt, gunSay - 1)) + '</div>' +
-                     '<div class="hp-izgara" style="grid-template-columns:repeat(' + gunSay + ',minmax(140px,1fr))">';
+                     '<div class="hp-izgara" style="grid-template-columns:repeat(' + (gunSay + 1) + ',minmax(140px,1fr))">';
                 for (var i = 0; i < gunSay; i++) {
-                    var t = hpGunEkle(pzt, i), liste = gunler[t] || [];
-                    var biten = liste.filter(function (s) { return s.durum === 'tamam'; }).length;
-                    h += '<div class="hp-gun hp-hedef' + (t === _hp.bugun ? ' bugun' : (t < _hp.bugun ? ' gecmis' : '')) + '" data-gun="' + t + '">' +
-                         '<div class="hp-gun-bas"><span><span>' + HP_GUN_AD[i] + '</span> ' + hpKisa(t) + '</span>' +
-                            '<span title="biten / toplam">' + (liste.length ? biten + '/' + liste.length : '') + '</span></div>' +
-                         '<div class="hp-liste">' + liste.map(hpKartHtml).join('') + '</div></div>';
+                    var t = hpGunEkle(pzt, i);
+                    h += sutun(t === _hp.bugun ? ' bugun' : (t < _hp.bugun ? ' gecmis' : ''), t, '',
+                               '<span>' + HP_GUN_AD[i] + '</span> ' + hpKisa(t), '', yerler[t] || []);
+                    if (i === HP_IT_SONRA)
+                        h += sutun(' italya', pzt, HP_IT, HP_BAYRAK + '<span>İtalya</span>',
+                                   'Bu hafta İtalya için üretilecek kodlar', yerler[pzt + '|' + HP_IT] || []);
                 }
                 h += '</div>';
             }
@@ -15412,18 +15496,15 @@ window.__I18N_SOZLUK__ = {
             if (hv) hv.innerHTML = havuz.length ? havuz.map(hpKartHtml).join('')
                 : '<div class="hp-bos">Oluşturulan referanslar burada bekler; güne sürükleyin.</div>';
             var hs = document.getElementById('hp-havuz-say'); if (hs) hs.textContent = havuz.length ? '(' + havuz.length + ')' : '';
-            var dv = document.getElementById('hp-devreden');
-            if (dv) dv.innerHTML = devreden.length
-                ? '<div class="hp-yan-bas" title="Önceki 4 haftadan bitmemiş kalanlar — güne sürükleyin ya da ✓ ile kapatın">' +
-                      '<span>⏮ Önceki günlerden kalan</span> <span>(' + devreden.length + ')</span></div>' +
-                  '<div class="hp-liste">' + devreden.map(hpKartHtml).join('') + '</div>'
-                : '';
             var sel = document.getElementById('hp-y-gun');
             if (sel) {
-                var secili = sel.value;
-                sel.innerHTML = '<option value="">gün seçilmedi</option>' + hpGunleri().map(function (g) {
-                    return '<option value="' + g.t + '"' + (g.t === secili ? ' selected' : '') + '>' + g.ad + ' ' + hpKisa(g.t) +
-                        (g.t === _hp.bugun ? ' (bugün)' : '') + '</option>';
+                var secili = sel.value, opt = function (v, metin) {
+                    return '<option value="' + v + '"' + (v === secili ? ' selected' : '') + '>' + metin + '</option>';
+                };
+                sel.innerHTML = opt('', 'gün seçilmedi') + hpGunleri().map(function (g) {
+                    var o = opt(g.t, g.ad + ' ' + hpKisa(g.t) + (g.t === _hp.bugun ? ' (bugün)' : ''));
+                    if (g.i === HP_IT_SONRA) o += opt(g.pzt + '|' + HP_IT, 'İtalya · ' + hpHaftaNo(g.pzt) + '. hafta');
+                    return o;
                 }).join('');
             }
             hpIeCiz();          // iş emri satırlarındaki 'panoda' işareti kart taşınınca da güncel kalsın
@@ -15434,35 +15515,41 @@ window.__I18N_SOZLUK__ = {
             var p = s.plan, tamam = s.durum === 'tamam';
             var pm = p ? (HP_KARAR[p.karar] || p.karar || '') +
                          (p.kisitlayan && (p.karar === 'MALZEME YOK' || p.karar === 'KISMI') ? ' · kısıtlayan ' + p.kisitlayan : '') : '';
-            var eski = s.tarih && s.tarih < _hp.bas;     // önceki günlerden kalan: gününü göster
+            var it = s.kolon === HP_IT;
             return '<div class="hp-kart' + (tamam ? ' tamam' : (s.eksik_parca ? ' eksik' : '')) + '" data-id="' + s.id + '"' +
                     ' onpointerdown="hpBasla(event)" onclick="hpDuzenAc(' + s.id + ')" title="Sürükleyip bir güne bırakın · tıklayınca düzenlenir">' +
                 '<button class="hp-tik" onclick="event.stopPropagation();hpTamam(' + s.id + ')" title="' +
                     (tamam ? 'Geri al' : 'Üretildi — üstünü çiz') + '">' + (tamam ? '↺' : '✓') + '</button>' +
                 '<div><span class="hp-kod">' + esc(s.referans_kodu) + '</span>' +
-                    (s.adet != null ? ' · <b>' + fmt(s.adet) + '</b> ad' : '') +
-                    (eski ? ' <span class="hp-bilgi">· ' + hpKisa(s.tarih) + '</span>' : '') + '</div>' +
+                    (s.adet != null ? ' · <b>' + fmt(s.adet) + '</b> ad' : '') + '</div>' +
                 (s.eksik_parca ? '<div class="hp-eksik" title="Gelmesi beklenen parça">⏳ ' + esc(s.eksik_parca) + '</div>' : '') +
                 (s.notu ? '<div>' + esc(s.notu) + '</div>' : '') +
-                (s.uretilen > 0 ? '<div class="hp-bilgi" style="color:var(--success)" title="O gün üretim kayıtlarına girilen">üretilen ' + fmt(s.uretilen) + '</div>' : '') +
+                (s.uretilen > 0 ? '<div class="hp-bilgi" style="color:var(--success)" title="' +
+                    (it ? 'Bu hafta (Pzt–Paz) üretim kayıtlarına girilen' : 'O gün üretim kayıtlarına girilen') + '">' +
+                    (it ? 'bu hafta üretilen ' : 'üretilen ') + fmt(s.uretilen) + '</div>' : '') +
                 (s.cozulen ? '<div class="hp-bilgi" title="Referans listesindeki tam kod">= ' + esc(s.cozulen) + '</div>' : '') +
                 (pm ? '<div class="hp-bilgi" title="Montaj planı (AS400) — son ölçüm">' + esc(pm) + '</div>' : '') +
                 (s.tanimli === false ? '<div class="hp-bilgi" style="color:var(--warn)">referans listesinde yok</div>' : '') +
                 '</div>';
         }
         function hpDuzenHtml(s) {
-            var t = s.tarih || '';
+            var t = s.tarih || '', it = s.kolon === HP_IT;
+            // İtalya kartı: tarih o haftanın herhangi bir günü olabilir (sunucu pazartesiye çeker), ◀ ▶ bir hafta
+            var once = it ? 'hpGunEkle(\'' + t + '\',-7)' : 'hpIsGunu(\'' + t + '\',-1)';
+            var sonra = it ? 'hpGunEkle(\'' + t + '\',7)' : 'hpIsGunu(\'' + t + '\',1)';
             return '<div class="hp-duzen">' +
                 '<input id="hp-d-ref" list="hp-ref-liste" value="' + esc(s.referans_kodu) + '" placeholder="referans" onkeydown="if(event.key===\'Enter\')hpKaydet(' + s.id + ')">' +
                 '<input id="hp-d-adet" type="number" min="0" value="' + (s.adet == null ? '' : s.adet) + '" placeholder="adet">' +
                 '<input id="hp-d-eksik" value="' + esc(s.eksik_parca || '') + '" placeholder="eksik / gelecek parça (ör. 30.846367A)">' +
                 '<input id="hp-d-not" value="' + esc(s.notu || '') + '" placeholder="not">' +
-                '<input id="hp-d-tarih" type="date" value="' + esc(t) + '" title="Üretim günü — boş: atanmamış">' +
+                '<input id="hp-d-tarih" type="date" value="' + esc(t) + '" title="' +
+                    (it ? 'İtalya haftası — haftanın herhangi bir günü' : 'Üretim günü — boş: atanmamış') + '">' +
                 '<div class="hp-dbtn">' +
                     '<button class="btn btn-primary" onclick="hpKaydet(' + s.id + ')">Kaydet</button>' +
-                    (t ? '<button class="btn btn-ghost" title="Bir iş günü önceye" onclick="hpTasi(' + s.id + ',hpIsGunu(\'' + t + '\',-1))">◀</button>' +
-                         '<button class="btn btn-ghost" title="Bir iş günü sonraya" onclick="hpTasi(' + s.id + ',hpIsGunu(\'' + t + '\',1))">▶</button>' +
-                         '<button class="btn btn-ghost" title="Günden çıkar — atanmamışlara geri koy" onclick="hpTasi(' + s.id + ',\'\')">Günden çıkar</button>' : '') +
+                    (t ? '<button class="btn btn-ghost" title="' + (it ? 'Bir hafta önceye' : 'Bir iş günü önceye') + '" onclick="hpTasi(' + s.id + ',' + once + ')">◀</button>' +
+                         '<button class="btn btn-ghost" title="' + (it ? 'Bir hafta sonraya' : 'Bir iş günü sonraya') + '" onclick="hpTasi(' + s.id + ',' + sonra + ')">▶</button>' +
+                         '<button class="btn btn-ghost" title="' + (it ? 'İtalya sütunundan' : 'Günden') + ' çıkar — atanmamışlara geri koy" onclick="hpTasi(' + s.id + ',\'\')">' +
+                            (it ? 'Sütundan çıkar' : 'Günden çıkar') + '</button>' : '') +
                     '<button class="btn btn-ghost" onclick="hpDuzenKapat()">Vazgeç</button>' +
                     '<button class="btn btn-ghost" style="color:var(--danger)" onclick="hpSil(' + s.id + ')">Sil</button>' +
                 '</div></div>';
@@ -15477,7 +15564,8 @@ window.__I18N_SOZLUK__ = {
             var g = function (k) { var e = document.getElementById(k); return e ? e.value.trim() : ''; };
             var kod = g('hp-y-ref');
             if (!kod) { var r = document.getElementById('hp-y-ref'); if (r) r.focus(); return; }
-            hpIstek('/api/haftalik_plan', 'POST', { tarih: g('hp-y-gun'), referans_kodu: kod, adet: g('hp-y-adet'),
+            var yer = g('hp-y-gun').split('|');        // 'YYYY-MM-DD' ya da 'YYYY-MM-DD|italya'
+            hpIstek('/api/haftalik_plan', 'POST', { tarih: yer[0], kolon: yer[1] || '', referans_kodu: kod, adet: g('hp-y-adet'),
                                                     eksik_parca: g('hp-y-eksik'), notu: g('hp-y-not'),
                                                     bolum: 'montaj', lokasyon: 'TK2' })
                 .then(function () {
@@ -15593,38 +15681,41 @@ window.__I18N_SOZLUK__ = {
             if (!surukledi) return;
             _hpSonBirakma = Date.now();
             if (!liste) return;
-            if (s.yeni) hpYeniYerlestir(s.yeni, hedef.getAttribute('data-gun') || '', hd.i);
-            else hpYerlestir(s.id, hedef.getAttribute('data-gun') || '', hd.i);
+            var gun = hedef.getAttribute('data-gun') || '', kolon = hedef.getAttribute('data-kolon') || '';
+            if (s.yeni) hpYeniYerlestir(s.yeni, gun, kolon, hd.i);
+            else hpYerlestir(s.id, gun, kolon, hd.i);
         }
-        // Kartı hedef güne (ya da atanmamışlara: gun='') verilen sıraya koyar; ekranda hemen
-        // gösterir, sunucuya tek PATCH (tarih + hedefin yeni sırası) gider.
-        function hpYerlestir(id, gun, indeks) {
+        // Kartı hedef güne / İtalya sütununa (ya da atanmamışlara: gun='') verilen sıraya koyar;
+        // ekranda hemen gösterir, sunucuya tek PATCH (tarih + kolon + hedefin yeni sırası) gider.
+        function hpYerlestir(id, gun, kolon, indeks) {
             var kart = hpBul(id); if (!kart) return;
-            var ayni = function (x) { return (x.tarih || '') === gun; };
+            var yer = hpYer({ tarih: gun, kolon: kolon });
+            var ayni = function (x) { return hpYer(x) === yer; };
             var once = _hp.kartlar.filter(ayni).sort(hpSirala).map(function (x) { return x.id; });
             var liste = _hp.kartlar.filter(function (x) { return ayni(x) && x.id !== id; }).sort(hpSirala);
             liste.splice(Math.min(indeks, liste.length), 0, kart);
             var idler = liste.map(function (x) { return x.id; });
             if (once.join(',') === idler.join(',')) return;       // yeri değişmedi
-            kart.tarih = gun;
-            if (!gun) kart.uretilen = 0;
+            if (hpYer(kart) !== yer) kart.uretilen = 0;            // yeni yerin üretimi yüklemeyle gelir
+            kart.tarih = gun; kart.kolon = kolon;
             liste.forEach(function (x, i) { x.sira = i + 1; });
             _hp.duzen = null;
             hpCiz();
-            hpIstek('/api/haftalik_plan/' + id, 'PATCH', { tarih: gun, sira_idler: idler })
+            hpIstek('/api/haftalik_plan/' + id, 'PATCH', { tarih: gun, kolon: kolon, sira_idler: idler })
                 .then(function () { return hpYukle(); })
                 .catch(function (e) { toast(e.message, 'err'); hpYukle(); });
         }
-        // İş emri satırı güne bırakıldı: yeni kart (kod + iş emri adedi) o sıraya oluşur
-        function hpYeniYerlestir(y, gun, indeks) {
-            var sira = _hp.kartlar.filter(function (x) { return (x.tarih || '') === gun; }).sort(hpSirala)
+        // İş emri satırı güne / İtalya sütununa bırakıldı: yeni kart (kod + iş emri adedi) o sıraya oluşur
+        function hpYeniYerlestir(y, gun, kolon, indeks) {
+            var yer = hpYer({ tarih: gun, kolon: kolon });
+            var sira = _hp.kartlar.filter(function (x) { return hpYer(x) === yer; }).sort(hpSirala)
                                   .map(function (x) { return x.id; });
-            hpIstek('/api/haftalik_plan', 'POST', { tarih: gun, referans_kodu: y.kod, adet: y.adet,
+            hpIstek('/api/haftalik_plan', 'POST', { tarih: gun, kolon: kolon, referans_kodu: y.kod, adet: y.adet,
                                                     bolum: 'montaj', lokasyon: 'TK2' })
                 .then(function (j) {
                     if (indeks >= sira.length) return;              // sona: POST zaten sona ekler
                     sira.splice(indeks, 0, j.id);
-                    return hpIstek('/api/haftalik_plan/' + j.id, 'PATCH', { tarih: gun, sira_idler: sira });
+                    return hpIstek('/api/haftalik_plan/' + j.id, 'PATCH', { tarih: gun, kolon: kolon, sira_idler: sira });
                 })
                 .then(function () { return hpYukle(); })
                 .catch(function (e) { toast(e.message, 'err'); });
@@ -15641,7 +15732,8 @@ window.__I18N_SOZLUK__ = {
             _hp.kartlar.forEach(function (s) {
                 if (s.durum === 'tamam') return;
                 var k = hpNorm(s.cozulen || s.referans_kodu);
-                (panoda[k] = panoda[k] || []).push(s.tarih ? hpKisa(s.tarih) : 'atanmamış');
+                (panoda[k] = panoda[k] || []).push(!s.tarih ? 'atanmamış'
+                    : (s.kolon === HP_IT ? 'İtalya ' + hpHaftaNo(s.tarih) + '. hf' : hpKisa(s.tarih)));
             });
             var l = _hp.isEmri.filter(function (x) { return !ara || hpNorm(x.referans_kodu).indexOf(ara) !== -1; });
             var hs = document.getElementById('hp-ie-say'); if (hs) hs.textContent = _hp.isEmri.length ? '(' + _hp.isEmri.length + ')' : '';
@@ -17585,6 +17677,31 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                 kalan -= pay;
             }
             return out;
+        }
+
+        // KAYITTAKİ YAZIM (kullanıcı 2026-12-01): op kuralı ('X 2.op' → X), boşluk
+        // düzeltmesi ya da birleştirme yüzünden ekrandaki koddan FARKLI olan operatör
+        // yazımları. Eskiden yalnız teyit kuyruğunda çiziliyordu; 'Dikkat gerektirir'de
+        // görünmüyor, kullanıcı etiketi görmek için satırı '➕ teyit ver' ile yukarı
+        // taşıyıp sonra '⊘ gerek yok' ile geri işaretliyordu.
+        function as4Yazimlar(r) {
+            var out = [], gor = {};
+            [r.orijinal_referans].concat(r.birlesen_yazimlar || []).forEach(function (y) {
+                y = String(y || '').trim();
+                if (!y || y === r.referans || gor[y]) return;
+                gor[y] = 1; out.push(y);
+            });
+            return out;
+        }
+        function as4YazimNotu(r) {
+            var y = as4Yazimlar(r);
+            return y.length ? '<div style="font-size:.7rem;color:var(--primary)">↳ kayıttaki yazım: ' + esc(y.join(' · ')) + '</div>' : '';
+        }
+        // Referans ya da kayıttaki yazımlardan biri ekli mi ('(hazırlık)', '2.op', '1.ist')
+        function as4EkliMi(r) {
+            return [r.referans].concat(as4Yazimlar(r)).some(function (s) {
+                return /\([^)]*\)/.test(s || '') || /\d+\.?\s*(op|opr|ist)\.?\s*$/i.test(s || '');
+            });
         }
 
         // Adet neden üretimden düşük? Satırın altına tek satırlık gerekçe.
@@ -20527,7 +20644,9 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                     'title="Ara operasyon — ➕ teyit ver işaretini kaldırır, teyit gönderilmez">⊘ gerek yok</button>';
             // SEÇENEKLİ (kullanıcı 2026-11-13): "bu seferlik gerekmez" (yalnız o gün) ya da
             // "kalıcı olarak gerekmez" (her gün). Ekli referansta kalıcı seçenek kapalı.
-            var ekli = /\([^)]*\)/.test(r.referans || '') || /\d+\.?\s*(op|ist)\.?\s*$/i.test(r.referans || '');
+            // Kayıttaki yazım da bakılır (2026-12-01): 'X 2.op' op kuralıyla ekranda X
+            // görünür; kalıcı işaret X'e yazılır ve ANA ÜRÜNÜ her gün teyit dışı yapardı.
+            var ekli = as4EkliMi(r);
             return '<button class="btn btn-ghost" style="' + stil + '" onclick="as4GerekYokMenu(this)" ' +
                 'data-ref="' + ref + '" data-bol="' + bol + '" data-tar="' + tar + '" data-ekli="' + (ekli ? '1' : '') + '" ' +
                 'title="Teyit gerekmiyor — bu seferlik mi, kalıcı mı?">⊘ gerek yok ▾</button>';
@@ -21271,8 +21390,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                             return '<option value="' + j + '">' + esc(l.article) + ' → ' + esc(l.launch) + ' (kalan ' + fmt(l.kalan) + ')</option>';
                         }).join('') + '</select>'
                         : esc(ls[0].article) + ' → <b>' + esc(ls[0].launch) + '</b>';
-                    var orj = r.orijinal_referans
-                        ? '<div style="font-size:.7rem;color:var(--primary)">↳ kayıttaki yazım: ' + esc(r.orijinal_referans) + '</div>' : '';
+                    var orj = as4YazimNotu(r);
                     if (r.hurda > 0)
                         orj += '<div style="font-size:.7rem;color:var(--lg-red);font-weight:700">♻ hurda ' + fmt(r.hurda) + ' → COP girilecek</div>';
                     var l0 = ls[0];
@@ -21331,7 +21449,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                             '<td><input type="checkbox" id="as4-cfi-cb-' + i + '"' + (b.bugunMu ? '' : ' checked') + ' style="width:17px;height:17px;cursor:pointer"></td>' +
                             '<td style="white-space:nowrap;font-size:.78rem">' + esc(as4GunEtiket(b.tarih)) + gunU + '</td>' +
                             '<td>' + esc(bolumAdi(r.bolum, r.tesis)) + '</td>' +
-                            '<td style="font-weight:700">' + esc(r.referans) +
+                            '<td style="font-weight:700">' + esc(r.referans) + as4YazimNotu(r) +
                                 (r.hurda > 0 ? '<div style="font-size:.7rem;color:var(--lg-red);font-weight:700">♻ hurda ' + fmt(r.hurda) + ' → COP girilecek</div>' : '') +
                                 '<div style="margin-top:3px">' +
                                 '<button class="btn btn-ghost" style="padding:1px 6px;font-size:.68rem" onclick="refRenameAc(this.dataset.kod)" data-kod="' + esc(r.orijinal_referans || r.referans) + '" title="Referans kodunu AS400 koduna göre düzelt (tüm sayfalarda)">🔁 düzelt</button>' +
@@ -21471,6 +21589,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                             (isrD.durum === 'hata' ? ' <span style="color:var(--danger);font-size:.7rem;font-weight:800">⛔ gönderim hatası</span>'
                              : isrD.durum === 'kontrol' ? ' <span style="color:var(--lg-green);font-size:.7rem;font-weight:800">✓ kontrol edildi</span>'
                              : isrD.durum === 'teyit_ver' ? ' <span style="color:var(--lg-green);font-size:.7rem;font-weight:800">➕ teyit verilecek</span>' : '') +
+                            as4YazimNotu(x.r) +
                             '<div style="margin-top:3px">' +
                             '<button class="btn btn-ghost" style="padding:1px 6px;font-size:.68rem" onclick="refRenameAc(this.dataset.kod)" data-kod="' + esc(x.r.orijinal_referans || x.r.referans) + '" title="Referans kodunu AS400 koduna göre düzelt (tüm sayfalarda)">🔁 düzelt</button>' +
                             as4GerekYokBtn(x.r, x.tarih, false) +
@@ -23476,8 +23595,12 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
           sira.forEach(function (yer) {
             h += '<optgroup label="' + esc(yer || 'Diğer') + '">';
             gruplar[yer].forEach(function (k) {
-              h += '<option value="' + esc(k.kod) + '"' + (k.kod === m.bakim_kodu ? ' selected' : '') + '>' +
-                   esc(k.kod) + ' · ' + esc(k.ad) + '</option>';
+              // Pasif kart seçilemez (bakım formu reddeder) ama görünür — doğru kart
+              // pasifse bakımın aktif etmesi gerektiği buradan anlaşılır.
+              var pasif = k.durum && k.durum !== 'aktif';
+              h += '<option value="' + esc(k.kod) + '"' + (k.kod === m.bakim_kodu ? ' selected' : '') +
+                   (pasif ? ' disabled style="color:#999"' : '') + '>' +
+                   esc(k.kod) + ' · ' + esc(k.ad) + (pasif ? ' — bakımda PASİF' : '') + '</option>';
             });
             h += '</optgroup>';
           });
@@ -24436,6 +24559,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
         }
 
         function panelSayfaIzinli(sayfa) {
+            // Erişim kaydı: ADMIN ROLÜ YETMEZ — yalnız sunucunun işaretlediği kişi (2026-12-01)
+            if (sayfa === 'erisim-log') return !!(window.PANEL_KU && window.PANEL_KU.erisim_log);
             // 'AS400 İşlemler' grubu TEK izinle yönetilir: as400-teyit izni olan
             // teyit + 02'den aktarım + planlama sayfalarını görür (2026-07-23).
             if (sayfa === 'as400-transfer' || sayfa === 'as400-planlama') sayfa = 'as400-teyit';
@@ -24490,7 +24615,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             document.querySelectorAll('[data-admin-only]').forEach(function (el) {
                 el.style.display = admin ? '' : 'none';
             });
-            var ngs = document.getElementById('ng-sistem'); if (ngs) ngs.style.display = admin ? 'block' : 'none';
+            var ngs = document.getElementById('ng-sistem');
+            if (ngs) ngs.style.display = (admin || panelSayfaIzinli('erisim-log')) ? 'block' : 'none';
             // Harici izne bağlı linkler (Rapor Paylaş → raporlar izni)
             document.querySelectorAll('[data-ext-izin]').forEach(function (el) {
                 var iz = el.getAttribute('data-ext-izin');
@@ -24508,7 +24634,185 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             if (panelSayfaIzinli('proje-takip')) setTimeout(projeRozetGuncelle, 1500);
         }
 
+        // ══ ERİŞİM KAYDI (kullanıcı 2026-12-01) ═══════════════════════════════════════
+        // Her sayfa / bölüm / tesis değişimi üst şeritten (breadcrumbGuncelle) bildirilir.
+        // 1,5 sn bekletilir: sayfa + otomatik bölüm geçişi gibi ardışık değişimler tek kayıt.
+        // Sekme kimliği sessionStorage'da (yenilemede aynı kalır) → süre sekme bazında hesaplanır.
+        var _er = { sekme: '', ilk: true, bekleyen: null, zaman: null, son: '', sonB: '', gizliTs: 0 };
+        try { _er.sekme = sessionStorage.getItem('er_sekme') || ''; } catch (e) {}
+        if (!_er.sekme) {
+            _er.sekme = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+            try { sessionStorage.setItem('er_sekme', _er.sekme); } catch (e) {}
+        }
+        function erisimGonder(o) {
+            if (!window.PANEL_KU) return;            // eski backend / oturumsuz: bildirim yok
+            o.sekme = _er.sekme;
+            try {
+                fetch('/api/panel/erisim', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                             body: JSON.stringify(o), keepalive: true }).catch(function () {});
+            } catch (e) {}
+        }
+        function erisimBildir(sayfa, baslik) {
+            if (!_er) return;                       // betik henüz buraya gelmeden çağrıldıysa
+            _er.bekleyen ={ sayfa: sayfa || '', baslik: String(baslik || '').replace(/\s+/g, ' ').trim() };
+            clearTimeout(_er.zaman);
+            _er.zaman = setTimeout(erisimBosalt, 1500);
+        }
+        function erisimBosalt() {
+            clearTimeout(_er.zaman);
+            var b = _er.bekleyen; _er.bekleyen = null;
+            if (!b) return;
+            var anahtar = b.sayfa + '|' + b.baslik;
+            if (!_er.ilk && anahtar === _er.son) return;
+            erisimGonder({ olay: _er.ilk ? 'acilis' : 'sayfa', sayfa: b.sayfa, baslik: b.baslik });
+            _er.ilk = false; _er.son = anahtar; _er.sonB = b.baslik;
+        }
+        // Sekme arka plana gidince / kapanınca: süre orada biter. 30 sn'den uzun aradan
+        // sonra geri dönülürse aynı sayfa yeniden 'baktı' olarak yazılır.
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden') {
+                erisimBosalt();
+                _er.gizliTs = Date.now();
+                if (!_er.ilk) erisimGonder({ olay: 'gizli', sayfa: aktifSayfa || '' });
+            } else {
+                if (_er.gizliTs && Date.now() - _er.gizliTs > 30000 && !_er.ilk)
+                    erisimGonder({ olay: 'sayfa', sayfa: aktifSayfa || '', baslik: _er.sonB });
+                _er.gizliTs = 0;
+            }
+        });
+
+        // ── Erişim Kaydı sayfası (yalnız PANEL_KU.erisim_log) ──
+        var _el = { veri: null };
+        var EL_OLAY = { giris: '🔑 Giriş yaptı', giris_hata: '⛔ Hatalı giriş', cikis: '⎋ Çıkış yaptı', acilis: '🖥 Paneli açtı' };
+        function elSekmeAcildi() {
+            var cb = document.getElementById('el-ben');
+            if (cb) { try { cb.checked = localStorage.getItem('el_ben_haric') !== '0'; } catch (e) { cb.checked = true; } }
+            elYukle();
+        }
+        function elBenDegis() {
+            try { localStorage.setItem('el_ben_haric', document.getElementById('el-ben').checked ? '1' : '0'); } catch (e) {}
+            elYukle();
+        }
+        function elKimSec(k) { var s = document.getElementById('el-kim'); if (s) { s.value = k; elYukle(); } }
+        async function elYukle() {
+            var liste = document.getElementById('el-liste'); if (!liste) return;
+            var gun = document.getElementById('el-gun').value, sel = document.getElementById('el-kim'), kim = sel.value;
+            var ben = document.getElementById('el-ben').checked ? '1' : '0';
+            try {
+                var r = await panelFetch('/api/panel/erisim_log?gun=' + gun + '&kullanici=' + encodeURIComponent(kim) + '&ben_haric=' + ben);
+                var d = {};
+                try { d = await r.json(); } catch (e) { d = { hata: 'HTTP ' + r.status }; }
+                if (!r.ok) throw new Error(d.hata || ('HTTP ' + r.status));
+                _el.veri = d;
+                var kl = d.kullanicilar.slice();
+                if (kim && kl.map(function (x) { return x.toLowerCase(); }).indexOf(kim.toLowerCase()) === -1) kl.push(kim);
+                sel.innerHTML = '<option value="">Tüm kullanıcılar</option>' + kl.map(function (k) {
+                    var ad = d.adlar[k.toLowerCase()] || '';
+                    return '<option value="' + esc(k) + '"' + (k.toLowerCase() === kim.toLowerCase() ? ' selected' : '') + '>' +
+                        esc(ad ? ad + ' (' + k + ')' : k) + '</option>';
+                }).join('');
+                elCiz();
+            } catch (e) {
+                liste.innerHTML = '<div class="el-bos" style="color:var(--danger)">' + esc(e.message) + '</div>';
+                document.getElementById('el-ozet').innerHTML = '';
+            }
+        }
+        function elTarih(ts) { return new Date(String(ts).replace(' ', 'T')); }
+        function elSure(sn) {
+            if (sn == null) return '';
+            if (sn < 60) return '<1 dk';
+            if (sn < 3600) return Math.round(sn / 60) + ' dk';
+            return '1 sa+';                       // muhtemelen açık bırakılmış sekme
+        }
+        function elGunAdi(ts) {
+            var t = String(ts).slice(0, 10), bugun = isoTarih(new Date());
+            var dun = new Date(); dun.setDate(dun.getDate() - 1);
+            if (t === bugun) return 'Bugün';
+            if (t === isoTarih(dun)) return 'Dün';
+            var g = elTarih(ts);
+            return t.slice(8, 10) + '.' + t.slice(5, 7) + '.' + t.slice(0, 4) + ' ' +
+                ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'][g.getDay()];
+        }
+        function elSonGoruldu(ts) {
+            var a = elGunAdi(ts);
+            return (a === 'Bugün' ? 'bugün' : a === 'Dün' ? 'dün' : String(ts).slice(8, 10) + '.' + String(ts).slice(5, 7)) +
+                ' ' + String(ts).slice(11, 16);
+        }
+        // Sayfa adı: üst şeridin son parçası ('TK2 ▸ Montaj ▸ İş Yönetimi' → 'İş Yönetimi')
+        function elSayfaAdi(r) {
+            var p = String(r.baslik || '').split('▸');
+            return (p[p.length - 1] || '').split('·')[0].trim() || r.sayfa || '?';
+        }
+        function elCiz() {
+            var d = _el.veri; if (!d) return;
+            // Kronolojik sırada süreler: sayfa/açılış → aynı sekmedeki bir sonraki olaya kadar
+            var asc = d.satirlar.slice().reverse(), sonSekme = {};
+            asc.forEach(function (r) {
+                r._sure = null;
+                if (!r.sekme) return;
+                var onceki = sonSekme[r.sekme];
+                if (onceki) onceki._sure = Math.max(0, (elTarih(r.ts) - elTarih(onceki.ts)) / 1000);
+                sonSekme[r.sekme] = (r.olay === 'acilis' || r.olay === 'sayfa') ? r : null;
+            });
+            // Kişi özetleri
+            var kisi = {};
+            d.satirlar.forEach(function (r) {
+                var k = (r.kullanici_adi || '?').toLowerCase();
+                var o = kisi[k] = kisi[k] || { ad: r.ad_soyad || r.kullanici_adi || '?', kadi: r.kullanici_adi, son: '', giris: 0, acilis: 0,
+                                               bakis: 0, hata: 0, sayfalar: {} };
+                if (r.olay !== 'gizli' && (!o.son || r.ts > o.son)) o.son = r.ts;
+                if (r.olay === 'giris') o.giris++;
+                if (r.olay === 'giris_hata') o.hata++;
+                if (r.olay === 'acilis') o.acilis++;
+                if (r.olay === 'acilis' || r.olay === 'sayfa') {
+                    o.bakis++;
+                    var s = elSayfaAdi(r), p = o.sayfalar[s] = o.sayfalar[s] || { n: 0, sn: 0 };
+                    p.n++; p.sn += Math.min(r._sure || 0, 3600);
+                }
+            });
+            var kisiler = Object.keys(kisi).map(function (k) { return kisi[k]; })
+                .filter(function (o) { return o.son; })
+                .sort(function (a, b) { return a.son < b.son ? 1 : -1; });
+            document.getElementById('el-ozet').innerHTML = kisiler.map(function (o) {
+                var enCok = Object.keys(o.sayfalar).map(function (s) { return { s: s, n: o.sayfalar[s].n, sn: o.sayfalar[s].sn }; })
+                    .sort(function (a, b) { return (b.sn - a.sn) || (b.n - a.n); }).slice(0, 3);
+                return '<button type="button" class="el-kart" onclick="elKimSec(\'' + esc(o.kadi || '') + '\')" title="Yalnız bu kullanıcıyı göster">' +
+                    '<div class="el-kart-ust"><b>' + esc(o.ad) + '</b><span>' + esc(elSonGoruldu(o.son)) + '</span></div>' +
+                    '<div class="el-kart-say">' + o.giris + ' giriş · ' + o.acilis + ' açılış · ' + o.bakis + ' sayfa' +
+                        (o.hata ? ' · <span style="color:var(--danger)">' + o.hata + ' hatalı giriş</span>' : '') + '</div>' +
+                    (enCok.length ? '<div class="el-kart-sayfa">' + enCok.map(function (x) {
+                        return esc(x.s) + ' <span>' + (x.sn >= 60 ? elSure(x.sn) : x.n + '×') + '</span>';
+                    }).join(' · ') + '</div>' : '') + '</button>';
+            }).join('');
+            // Zaman çizelgesi (gün başlıklı); 'gizli' satırları yalnız süre için
+            var gor = d.satirlar.filter(function (r) { return r.olay !== 'gizli'; });
+            var SINIR = 1500, h = '', gun = '';
+            gor.slice(0, SINIR).forEach(function (r) {
+                var g = elGunAdi(r.ts);
+                if (g !== gun) { gun = g; h += '<tr class="el-gun"><td colspan="5">' + esc(g) + '</td></tr>'; }
+                var ne = r.olay === 'sayfa' ? '<span class="el-ok">→</span> ' + esc(r.baslik || r.sayfa)
+                       : r.olay === 'acilis' ? '<b>' + EL_OLAY.acilis + '</b> · ' + esc(r.baslik || r.sayfa)
+                       : r.olay === 'giris_hata' ? '<b style="color:var(--danger)">' + EL_OLAY.giris_hata + '</b>' + (r.baslik ? ' · ' + esc(r.baslik) : '')
+                       : '<b>' + (EL_OLAY[r.olay] || esc(r.olay)) + '</b>';
+                h += '<tr class="el-' + r.olay + '"><td class="el-saat">' + esc(String(r.ts).slice(11, 16)) + '</td>' +
+                     '<td class="el-kim" title="' + esc(r.kullanici_adi || '') + '">' + esc(r.ad_soyad || r.kullanici_adi || '?') + '</td>' +
+                     '<td>' + ne + '</td>' +
+                     '<td class="el-sure">' + elSure(r._sure) + '</td>' +
+                     '<td class="el-cihaz">' + esc([r.cihaz, r.ip].filter(Boolean).join(' · ')) + '</td></tr>';
+            });
+            document.getElementById('el-liste').innerHTML = gor.length
+                ? '<div class="table-wrap"><table class="el-tablo"><thead><tr><th>Saat</th><th>Kullanıcı</th><th>Ne yaptı / neye baktı</th>' +
+                  '<th>Süre</th><th>Cihaz · IP</th></tr></thead><tbody>' + h + '</tbody></table></div>' +
+                  (gor.length > SINIR || d.kesik ? '<div class="el-bos">İlk ' + SINIR + ' satır gösteriliyor — dönemi daraltın ya da kullanıcı seçin.</div>' : '')
+                : '<div class="el-bos">Bu dönemde kayıt yok.</div>';
+            var not = document.getElementById('el-not');
+            if (not) not.textContent = 'Bu sayfayı yalnız sen görürsün. Kayıtlar ' + (d.sakla_gun || 180) +
+                ' gün saklanır. Süre, bir sonraki sayfaya geçişe ya da sekmenin arka plana gitmesine kadar geçen yaklaşık zamandır.';
+        }
+
         function panelCikis() {
+            // Son sayfanın süresi çıkışta bitsin (çıkıştan sonraki 'gizli' bildirimi oturumsuz düşer)
+            try { erisimBosalt(); if (!_er.ilk) erisimGonder({ olay: 'gizli', sayfa: aktifSayfa || '' }); } catch (e) {}
             fetch('/api/panel/cikis', { method: 'POST' }).then(function () {
                 window.location.href = '/dashboard';
             }).catch(function () { window.location.href = '/dashboard'; });

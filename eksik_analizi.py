@@ -12,8 +12,10 @@ AKIŞ
   1. Liste (yapıştırılan tablo ya da Excel) → satırlar: kod + ihtiyaç (eksi sayının mutlağı).
      Satır SIRASI korunur: çıktı aynı sırayla kopyalanıp Excel'de ürünlerin yanına yapıştırılır.
   2. Her ürün için ağaç açılır (hayali ara kodlar şeffaf — plan modülleriyle aynı:
-     kp.urun_agaci_hayali). Ürünün AÇIK LAUNCH'ı ihtiyaçtan düşülür: launch alınınca alt
-     parçalar REP'e çekilir, o kısım için serbest stoğa bakılmaz.
+     kp.urun_agaci_hayali). Ürünün AÇIK LAUNCH'lı kısmının malzemesi önce REP'ten alınır
+     (launch alınınca alt parçalar REP'e çekilir) — ama yalnız REP'in GERÇEK kısmı:
+     parça yokken alınan launch'ta REP dolu, kaynak depo eksidir (launch_hazir, 2026-11-30).
+     REP yetmezse serbest stoğa bakılır; o da yetmezse launch'lı ürün de EKSİK görünür.
   3. Alt parça stoğu plan modüllerinin kuralıyla (kp.eldeki_stok, tesisin depo kümesi) okunur
      ve LİSTE SIRASIYLA tahsis edilir: aynı parçayı kullanan iki ürün aynı stoğu iki kez
      saymaz — üstteki satır önce alır (listedeki sıra = aciliyet).
@@ -236,6 +238,32 @@ def _kisit_disi_mi(kod, kisit_disi):
     return any(kod == k or (k.endswith('*') and kod.startswith(k[:-1])) for k in kisit_disi)
 
 
+# Launch havuzunda eksisi hesaba KATILMAYAN depo: 01W kayıp depo (bakiyeleri binlerce
+# adet eksi; sayılsa hemen her parçanın REP'i sıfırlanırdı).
+LAUNCH_ESKI_HARIC = ('01W', 'REP')
+
+
+def launch_hazir(depolar, sayilan, eksi_dusulen=()):
+    """Bir parçanın AÇIK LAUNCH'lar için GERÇEKTEN ayrılmış stoğu (REP) — adet.
+
+    Kullanıcı 2026-11-30 (94.LTK.809 / 93.TK.1643): launch alınınca alt parçalar REP'e
+    çekilir; ama parça yokken launch açılırsa ERP REP'i yine doldurur, kaynak depo EKSİYE
+    düşer (REP +10, 01D −10). Eski kural launch'ı 'malzemesi tam' sayıyordu ve ürün eksiksiz
+    görünüyordu. REP'teki adet, başka bir depodaki KARŞILANMAMIŞ eksiyle azaltılır:
+      kalan = (sayılan depoların toplamı, CF2 hariç) + (sayılmayan depoların eksileri, 01W/REP hariç)
+      hazır = max(0, REP⁺ + min(0, kalan))
+    Sayılan depolardaki eksi önce oradaki artıyla netleşir (01D −10 + MK2 +10 = 0 → REP sağlam);
+    serbest stok (kp.eldeki_stok) aynı eksiyi zaten 0'a kırptığı için ikisi çakışmaz."""
+    rep = max(0.0, depolar.get('REP', 0))
+    if rep <= 0:
+        return 0.0
+    ayri = getattr(kp, 'AYRI_SAYILAN_DEPOLAR', ('CF2',))
+    s = sum(depolar.get(d, 0) for d in sayilan if d not in ayri and d != 'REP')
+    s += sum(min(0.0, v) for d, v in depolar.items()
+             if d not in sayilan and d not in LAUNCH_ESKI_HARIC)
+    return max(0.0, rep + min(0.0, s))
+
+
 def analiz(kaynak, satirlar, ayar):
     """satirlar: satirlari_ayikla çıktısı (tesis'i boş olanlara çağıran Forge'dan doldurabilir).
     ayar: {'depolar': {'TK2': (sayilan, eksi_dusulen), 'TK1': (...)},
@@ -258,6 +286,7 @@ def analiz(kaynak, satirlar, ayar):
     launch = kaynak.launchlar([s['kod'] for s in urunler if (kart.get(s['kod']) or {}).get('prov') == 'P'])
 
     havuz, launch_havuz = {}, {}            # (tesis, kod) → kalan serbest stok / kalan launch
+    rep_havuz = {}                          # (tesis, kod) → launch'lara ayrılmış GERÇEK stok (REP)
     agac_onb = {}                           # (tesis, kod) → (parçalar, iz)
 
     def agac_al(tesis, kodlar):
@@ -282,6 +311,14 @@ def analiz(kaynak, satirlar, ayar):
         if (tesis, kod) not in havuz:
             havuz[(tesis, kod)] = ilk_serbest(tesis, kod)
         return havuz[(tesis, kod)]
+
+    def ilk_rep(tesis, kod):
+        return launch_hazir(kaynak.stoklar([kod]).get(kod, {}), *depo(tesis))
+
+    def rep(tesis, kod):
+        if (tesis, kod) not in rep_havuz:
+            rep_havuz[(tesis, kod)] = ilk_rep(tesis, kod)
+        return rep_havuz[(tesis, kod)]
 
     sonuc = []
     kokler = []                              # (satır, tesis, net, kök düğüm) — liste sırasıyla
@@ -314,11 +351,13 @@ def analiz(kaynak, satirlar, ayar):
             continue
         r['launch'] = launch.get(r['kod'], 0.0)
         r['net'] = max(0.0, r['ihtiyac'] - r['launch'])
-        if r['net'] <= 0:
-            r['notlar'].append(f"açık launch ({r['launch']:g}) ihtiyacı karşılıyor")
-            continue
-        r['_kok'] = {'kod': r['kod'], 'eksik': r['net'], 'cocuk': []}
-        kokler.append((r, r['tesis'], r['net'], r['_kok']))
+        # LAUNCH'IN MALZEMESİ DE KONTROL EDİLİR (2026-11-30): eskiden net ≤ 0 ise satır
+        # 'açık launch ihtiyacı karşılıyor' diye atlanıyordu — parçası yokken alınmış
+        # launch (REP +, kaynak depo −) eksiksiz görünüyordu (94.LTK.809 / 93.TK.1643).
+        # Artık ihtiyacın TAMAMI çözülür; launch'lı kısım önce REP'teki gerçek stoktan alır.
+        r['_lnc'] = min(r['ihtiyac'], r['launch'])
+        r['_kok'] = {'kod': r['kod'], 'eksik': r['ihtiyac'], 'cocuk': []}
+        kokler.append((r, r['tesis'], r['ihtiyac'], r['_kok']))
 
     # 1) ÖN OKUMA (seviye seviye, TOPLU): diğer satırlar hiç yokmuş gibi eksik çıkacak P
     #    parçaların ağaçları baştan okunur. Asıl hesap (2) bunları önbellekten kullanır;
@@ -335,7 +374,8 @@ def analiz(kaynak, satirlar, ayar):
                 ak = kaynak.kartlar([alt]).get(alt) or {}
                 if ak.get('prov') != 'P' or birim <= 0 or alt.startswith(acilmayan(tesis)):
                     continue
-                kalan = adet * birim - ilk_serbest(tesis, alt) - kaynak.launchlar([alt]).get(alt, 0.0)
+                # launch'ı DÜŞÜLMEZ: launch'lı kısmın malzemesine de inilecek (asıl hesap)
+                kalan = adet * birim - ilk_serbest(tesis, alt)
                 if kalan > 1e-6:
                     sonraki.append((tesis, alt, kalan))
         seviye = sonraki
@@ -343,7 +383,9 @@ def analiz(kaynak, satirlar, ayar):
     # 2) ASIL HESAP — LİSTE SIRASIYLA, her satır DERİNLEMESİNE: üstteki satır alt montajlarının
     #    malzemesi dahil önce alır ("listedeki sıra = aciliyet"). Seviye seviye gitmek, alttaki
     #    satırın doğrudan parçasını üstteki satırın alt montajından ÖNCE besliyordu.
-    def coz(r, kod, adet, tesis, d, dugum):
+    def coz(r, kod, adet, tesis, d, dugum, lnc=0.0):
+        """kod'dan 'adet' üretmek için alt parçalar. lnc: adetin AÇIK LAUNCH'lı kısmı —
+        onun malzemesi önce REP'teki gerçek stoktan (rep havuzu), yetmezse serbest stoktan."""
         parcalar, iz = agac_al(tesis, [kod])[kod]
         if not parcalar:
             if d == 0:
@@ -359,14 +401,22 @@ def analiz(kaynak, satirlar, ayar):
             if birim <= 0 or _kisit_disi_mi(alt, kisit_disi) or (iz.get(alt) or {}).get('hayali'):
                 continue                    # hayali (stoksuz) / kısıt dışı: plan modülleriyle aynı
             gerek = adet * birim
+            gerek_l = min(gerek, max(0.0, lnc) * birim)     # launch'lı kısmın payı
+            rp = rep(tesis, alt) if gerek_l > 0 else 0.0
+            al_l = min(rp, gerek_l)
+            if al_l:
+                rep_havuz[(tesis, alt)] = rp - al_l
             eldeki = serbest(tesis, alt)
-            al = min(eldeki, gerek)
-            havuz[(tesis, alt)] = eldeki - al
+            al_s = min(eldeki, gerek - al_l)
+            havuz[(tesis, alt)] = eldeki - al_s
+            al = al_l + al_s
             if d == 0:
                 kac = int(al // birim + 1e-9)
                 yapilabilir = kac if yapilabilir is None else min(yapilabilir, kac)
-                # STOKLA EN FAZLA: listedeki diğer satırlardan BAĞIMSIZ, serbest stokla kaç adet
-                k0 = int(ilk_serbest(tesis, alt) // birim + 1e-9)
+                # STOKLA EN FAZLA: listedeki diğer satırlardan BAĞIMSIZ, serbest stokla (+ bu
+                # ürünün launch'ına ayrılmış gerçek REP stoğuyla) kaç adet
+                k0 = int((ilk_serbest(tesis, alt) + (min(ilk_rep(tesis, alt), gerek_l) if gerek_l > 0 else 0.0))
+                         // birim + 1e-9)
                 en_fazla = k0 if en_fazla is None else min(en_fazla, k0)
             eksik = gerek - al
             if eksik <= 1e-6:
@@ -385,11 +435,12 @@ def analiz(kaynak, satirlar, ayar):
                 kalan = eksik - kapsar
                 if alt.startswith(acilmayan(tesis)):
                     cocuk['not'] = 'TK1 / fason (ağacına inilmedi)'
+                elif d + 1 <= derin:
+                    # Eksiğin TAMAMI açılır; launch'ın kapsadığı kısmın malzemesi de
+                    # aranır (REP'te gerçekten var mı) — eskiden yalnız 'kalan' açılıyordu.
+                    coz(r, alt, eksik, tesis, d + 1, cocuk, lnc=kapsar)
                 elif kalan > 1e-6:
-                    if d + 1 <= derin:
-                        coz(r, alt, kalan, tesis, d + 1, cocuk)
-                    else:
-                        cocuk['not'] = 'derinlik sınırı — alt parçalarına bakılmadı'
+                    cocuk['not'] = 'derinlik sınırı — alt parçalarına bakılmadı'
             else:
                 sa = r['satin_alma'].setdefault(alt, {'kod': alt, 'eksik': 0.0, 'um': um,
                                                      'siparis': asip.get(alt, 0.0), 'ust': set(),
@@ -400,13 +451,17 @@ def analiz(kaynak, satirlar, ayar):
         if d == 0:
             r['yapilabilir'], r['stokla_en_fazla'] = yapilabilir, en_fazla
 
-    for r, tesis, net, kok in kokler:
-        coz(r, r['kod'], net, tesis, 0, kok)
+    for r, tesis, adet, kok in kokler:
+        coz(r, r['kod'], adet, tesis, 0, kok, lnc=r.get('_lnc', 0.0))
 
     for r in sonuc:
         kok = r.pop('_kok', None)
+        lnc = r.pop('_lnc', 0.0)
         if kok:
             r['uretim'] = kok['cocuk']
+        if lnc and r['durum'] == 'tamam' and not r['uretim'] and not r['satin_alma']:
+            r['notlar'].append(f"açık launch ({r['launch']:g}) — malzemesi tam"
+                               + ('' if r['net'] <= 0 else f"; kalan {r['net']:g} için de malzeme var"))
         r['satin_alma'] = sorted(({**v, 'ust': sorted(v['ust'])} for v in r['satin_alma'].values()),
                                  key=lambda x: x['kod'])
         if r['durum'] == 'tamam' and (r['satin_alma'] or r['uretim']):

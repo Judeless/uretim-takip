@@ -36,6 +36,31 @@ def kanonik(s):
     return re.sub(r'\s+', '', s).upper()
 
 
+_ISARET_OP = re.compile(r'^\s*(\d+)\s*\.?\s*(opr|op|ist)\.?\s*$', re.I)
+
+
+def isaret_anahtari(s):
+    """GUNLUK isaret anahtari (as400_teyit_isaret kapsam='gun', 2026-12-01).
+    kanonik() op/ist/parantez ekini ATAR: '10.130.4453A 1.op' (ara op) ile
+    '10.130.4453A' ayni anahtara dusuyordu; ara op satirindaki '⊘ gerek yok' /
+    '➕ teyit ver' ANA URUNU de isaretliyordu (ikisi birden CFI'dan cikiyordu).
+    Ekli yazim KENDI ekiyle anahtarlanir: '10.130.4453A#OP1', '...-10#HAZIRLIK'.
+    Eksiz kodda kanonik() ile AYNI -> mevcut isaretler gecerli kalir.
+    '1.op', '1. op', '(1.Opr)' ayni operasyondur -> hepsi 'OP1'."""
+    s = str(s or '')
+    k = kanonik(s)
+    ekler = []
+    for p in re.findall(r'\(([^)]*)\)', s):
+        m = _ISARET_OP.match(p)
+        ekler.append((m.group(2).upper().replace('OPR', 'OP') + m.group(1)) if m
+                     else re.sub(r'[^0-9A-ZÇĞİÖŞÜ]', '', p.upper()))
+    m = re.search(r'\s*(\d+)\.?\s*(op|ist)\.?\s*$', re.sub(r'\([^)]*\)', '', s), flags=re.I)
+    if m:
+        ekler.append(m.group(2).upper() + m.group(1))
+    ekler = [e for e in ekler if e]
+    return k + ''.join('#' + e for e in ekler)
+
+
 def gevsek(s):
     """Ikincil anahtar: nokta/bosluk farklarini yutar ('10 300 0609' ≈ '10.300.0609').
     Yalniz alfasayisal karakterler kalir — eslesme 'SUPHELI' olarak isaretlenir."""

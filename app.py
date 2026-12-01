@@ -313,6 +313,53 @@ def panel_kullanici():
         'sifre_gecici': bool(row['sifre_gecici']),
     }
 
+# ═══ PANEL ERİŞİM KAYDI (kullanıcı 2026-12-01) ═══
+# "Sadece benim görebileceğim bir log sayfası; hangi kullanıcının ne zaman girip
+# dashboard'da neye baktığını göreyim." Görüntüleyen ADMIN ROLÜNDEN BAĞIMSIZ, adıyla
+# sabit (diğer yöneticiler görmez). Başka kurulum/kişi için COFLE_ERISIM_LOG_GORUR
+# ortam değişkeni (virgülle kullanıcı adları) bu listenin yerine geçer.
+_ERISIM_LOG_GORUR = {k.strip().lower() for k in
+                     (os.environ.get('COFLE_ERISIM_LOG_GORUR') or 'emre.dogutekin').split(',') if k.strip()}
+_ERISIM_SAKLA_GUN = 180
+_ERISIM_OLAYLAR = ('giris', 'giris_hata', 'cikis', 'acilis', 'sayfa', 'gizli')
+_erisim_son = {}            # (kullanici_id, sekme) → (olay, baslik, zaman): çift gönderimi yut
+_erisim_temizlik = {'gun': ''}
+
+
+def erisim_log_gorur(ku):
+    return bool(ku) and (ku.get('kullanici_adi') or '').lower() in _ERISIM_LOG_GORUR
+
+
+def _cihaz_ozeti(ua):
+    """User-Agent'tan kısa 'Android · Chrome' özeti (tam metin saklanmaz)."""
+    ua = ua or ''
+    os_ = ('Android' if 'Android' in ua else 'iPhone' if 'iPhone' in ua else 'iPad' if 'iPad' in ua
+           else 'Windows' if 'Windows' in ua else 'Mac' if 'Mac OS' in ua else 'Linux' if 'Linux' in ua else '')
+    tar = ('Edge' if 'Edg/' in ua else 'Opera' if 'OPR/' in ua else 'Chrome' if 'Chrome/' in ua
+           else 'Firefox' if 'Firefox/' in ua else 'Safari' if 'Safari/' in ua else '')
+    return ' · '.join(x for x in (os_, tar) if x) or ua[:40]
+
+
+def erisim_yaz(olay, ku=None, kullanici_adi='', sayfa='', baslik='', sekme=''):
+    """Erişim kaydı yazar. ASLA hata fırlatmaz (kayıt düşse de giriş/panel çalışmalı)."""
+    try:
+        conn = get_db()
+        conn.execute(
+            "INSERT INTO panel_erisim_log (kullanici_id, kullanici_adi, olay, sayfa, baslik, sekme, ip, cihaz) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            ((ku or {}).get('id'), ((ku or {}).get('kullanici_adi') or kullanici_adi or '')[:60], olay,
+             (sayfa or '')[:60], (baslik or '')[:200], (sekme or '')[:40],
+             _istemci_ip()[:60], _cihaz_ozeti(request.headers.get('User-Agent'))[:60]))
+        bugun = date.today().isoformat()
+        if _erisim_temizlik['gun'] != bugun:        # günde bir: saklama süresini aşanları sil
+            _erisim_temizlik['gun'] = bugun
+            conn.execute("DELETE FROM panel_erisim_log WHERE ts < datetime('now','localtime',?)",
+                         ('-%d days' % _ERISIM_SAKLA_GUN,))
+        conn.commit()
+    except Exception as e:
+        print(f'[ERISIM] kayıt yazılamadı: {e}')
+
+
 def panel_gerekli(izin=None, admin=False):
     """Endpoint koruma decorator'ı.
       panel_gerekli()                → sadece giriş yapılmış olmalı
@@ -2478,6 +2525,7 @@ def dashboard_sayfasi():
         'admin': ku['admin'],
         'izinler': ku['izinler'],
         'sifre_gecici': ku['sifre_gecici'],
+        'erisim_log': erisim_log_gorur(ku),    # Erişim Kaydı sayfası yalnız buna açık
     }, ensure_ascii=False))
 
 
@@ -2600,15 +2648,18 @@ def panel_giris():
             for k in list(_GIRIS_DENEME)[:1000]:
                 _GIRIS_DENEME.pop(k, None)
         _t.sleep(0.4)      # her hatalı denemeye sabit bedel — otomasyonu yavaşlatır
+        erisim_yaz('giris_hata', kullanici_adi=ka, baslik='hatalı şifre' if row else 'böyle bir kullanıcı yok')
         return jsonify({'hata': 'Kullanıcı adı veya şifre hatalı'}), 401
     _GIRIS_DENEME.pop(anahtar, None)
     if not row['aktif']:
+        erisim_yaz('giris_hata', kullanici_adi=ka, baslik='pasif hesap')
         return jsonify({'hata': 'Bu hesap pasif durumda. Yöneticinize başvurun.'}), 403
     conn.execute("UPDATE panel_kullanicilari SET son_giris=datetime('now','localtime') WHERE id=?", (row['id'],))
     conn.commit()
     session.permanent = True
     session['panel_uid'] = row['id']
     ku = panel_kullanici()
+    erisim_yaz('giris', ku)
     return jsonify({'basarili': True, 'kullanici': {
         'kullanici_adi': ku['kullanici_adi'],
         'ad_soyad': ku['ad_soyad'],
@@ -2622,9 +2673,71 @@ def panel_giris():
 @app.route('/api/panel/cikis', methods=['POST'])
 def panel_cikis():
     """Oturumu kapatır."""
+    ku = panel_kullanici()
+    if ku:
+        erisim_yaz('cikis', ku)
     session.pop('panel_uid', None)
     session.clear()
     return jsonify({'basarili': True}), 200
+
+
+@app.route('/api/panel/erisim', methods=['POST'])
+def panel_erisim_bildir():
+    """Panelin kendi sayfa görüntüleme bildirimi (her kullanıcı, izin gerekmez).
+    Body: {olay: acilis|sayfa|gizli, sayfa, baslik, sekme}. Oturum yoksa sessizce 204."""
+    ku = panel_kullanici()
+    if not ku:
+        return ('', 204)
+    d = request.get_json(silent=True) or {}
+    olay = str(d.get('olay') or 'sayfa')
+    if olay not in ('acilis', 'sayfa', 'gizli'):
+        return jsonify({'hata': 'Geçersiz olay'}), 400
+    sekme = str(d.get('sekme') or '')[:40]
+    baslik = re.sub(r'\s+', ' ', str(d.get('baslik') or '')).strip()[:200]
+    import time as _t
+    anahtar, simdi = (ku['id'], sekme), _t.time()
+    son = _erisim_son.get(anahtar)
+    if son and son[0] == olay and son[1] == baslik and simdi - son[2] < 5:
+        return ('', 204)                     # aynı bildirim art arda (çift tık / yeniden çizim)
+    _erisim_son[anahtar] = (olay, baslik, simdi)
+    if len(_erisim_son) > 5000:
+        _erisim_son.clear()
+    erisim_yaz(olay, ku, sayfa=str(d.get('sayfa') or ''), baslik=baslik, sekme=sekme)
+    return ('', 204)
+
+
+@app.route('/api/panel/erisim_log', methods=['GET'])
+def panel_erisim_log():
+    """Erişim kaydı listesi — YALNIZ erisim_log_gorur() (admin rolü yetmez).
+    ?gun=7 (1..180) &kullanici=ad (boş=hepsi) &ben_haric=1"""
+    ku = panel_kullanici()
+    if not ku:
+        return jsonify({'hata': 'Oturum gerekli', 'giris_gerekli': True}), 401
+    if not erisim_log_gorur(ku):
+        return jsonify({'hata': 'Bu kayıtları görme yetkiniz yok'}), 403
+    try:
+        gun = max(1, min(_ERISIM_SAKLA_GUN, int(request.args.get('gun') or 7)))
+    except ValueError:
+        gun = 7
+    kim = (request.args.get('kullanici') or '').strip().lower()
+    ben_haric = request.args.get('ben_haric') == '1'
+    kosul, arg = ["ts >= datetime('now','localtime',?)"], ['-%d days' % gun]
+    if kim:
+        kosul.append('lower(kullanici_adi)=?'); arg.append(kim)
+    if ben_haric:
+        kosul.append('lower(kullanici_adi)<>?'); arg.append(ku['kullanici_adi'].lower())
+    conn = get_db()
+    satirlar = [dict(r) for r in conn.execute(
+        "SELECT id, ts, kullanici_id, kullanici_adi, olay, sayfa, baslik, sekme, ip, cihaz "
+        "FROM panel_erisim_log WHERE " + ' AND '.join(kosul) + " ORDER BY ts DESC, id DESC LIMIT 5000", arg)]
+    adlar = {r['kullanici_adi'].lower(): (r['ad_soyad'] or '') for r in conn.execute(
+        "SELECT kullanici_adi, ad_soyad FROM panel_kullanicilari")}
+    for s in satirlar:
+        s['ad_soyad'] = adlar.get((s['kullanici_adi'] or '').lower(), '')
+    kullanicilar = [r[0] for r in conn.execute(
+        "SELECT DISTINCT kullanici_adi FROM panel_erisim_log WHERE kullanici_adi<>'' ORDER BY 1")]
+    return jsonify({'satirlar': satirlar, 'kullanicilar': kullanicilar, 'adlar': adlar,
+                    'gun': gun, 'sakla_gun': _ERISIM_SAKLA_GUN, 'kesik': len(satirlar) >= 5000})
 
 
 @app.route('/api/panel/oturum', methods=['GET'])
@@ -11282,8 +11395,13 @@ def _hp_alanlar(data, kismi):
     out = {}
     if 'tarih' in data or not kismi:
         t = str(data.get('tarih') or '').strip()
-        if t and not _HP_TARIH.match(t):
-            raise ValueError('Geçerli bir gün seçin')
+        if t:
+            try:
+                if not _HP_TARIH.match(t):
+                    raise ValueError
+                date.fromisoformat(t)
+            except ValueError:
+                raise ValueError('Geçerli bir gün seçin')
         out['tarih'] = t                   # '' = atanmamış
     if 'referans_kodu' in data or not kismi:
         r = str(data.get('referans_kodu') or '').strip()
@@ -11310,16 +11428,41 @@ def _hp_alanlar(data, kismi):
         if dv not in ('bekliyor', 'tamam'):
             raise ValueError('Geçersiz durum')
         out['durum'] = dv
+    if 'kolon' in data or not kismi:
+        kv = str(data.get('kolon') or '').strip()
+        if kv not in _HP_KOLONLAR:
+            raise ValueError('Geçersiz sütun')
+        out['kolon'] = kv
     return out
+
+
+_HP_KOLONLAR = ('', 'italya')
+
+
+def _hp_yer_duzelt(f, mevcut=None):
+    """Kartın yeri (tarih + kolon) tutarlı kalsın: atanmamış kartın sütunu olmaz;
+    İtalya kartının tarihi o haftanın PAZARTESİSİ (düzenleme formunda haftanın
+    herhangi bir günü seçilebilir)."""
+    kolon = f.get('kolon', (mevcut['kolon'] or '') if mevcut else '')
+    tarih = f.get('tarih', mevcut['tarih'] if mevcut else '')
+    if not tarih and kolon:
+        f['kolon'] = kolon = ''
+    if kolon == 'italya' and tarih:
+        d = date.fromisoformat(tarih)
+        pzt = (d - timedelta(days=d.weekday())).isoformat()
+        if pzt != tarih:
+            f['tarih'] = pzt
+    return f
 
 
 @app.route('/api/haftalik_plan', methods=['GET'])
 @panel_gerekli(izin='is-yonetimi')
 def haftalik_plan_liste():
     """?bas=YYYY-MM-DD (pazartesi; yoksa bu hafta) &gun=14 &bolum=montaj &lokasyon=TK2
-    → {bas, bit, bugun, satirlar, devreden, havuz}. devreden = bas'tan önceki 28 günde
-    bitmemiş kalanlar (kağıtta bir sonraki haftaya yeniden yazılanlar); havuz = güne
-    henüz atanmamışlar (tarih='')."""
+    → {bas, bit, bugun, satirlar, havuz}. havuz = güne henüz atanmamışlar (tarih='').
+    kolon='italya' satırları o haftanın İtalya sütunudur (tarih = pazartesi); 'uretilen'
+    onlarda haftanın toplamıdır. 'Önceki günlerden kalan' listesi kaldırıldı
+    (kullanıcı 2026-12-01: "öyle bir şeye gerek yok")."""
     bolum = (request.args.get('bolum') or 'montaj').strip()
     lok = (request.args.get('lokasyon') or 'TK2').strip() or 'TK2'
     bugun = date.today()
@@ -11336,25 +11479,25 @@ def haftalik_plan_liste():
     satirlar = [dict(r) for r in conn.execute(
         "SELECT * FROM haftalik_plan WHERE bolum=? AND lokasyon=? AND tarih BETWEEN ? AND ? "
         "ORDER BY tarih, sira, id", (bolum, lok, bas.isoformat(), bit.isoformat()))]
-    devreden = [dict(r) for r in conn.execute(
-        "SELECT * FROM haftalik_plan WHERE bolum=? AND lokasyon=? AND durum='bekliyor' "
-        "AND tarih < ? AND tarih >= ? ORDER BY tarih, sira, id",
-        (bolum, lok, bas.isoformat(), (bas - timedelta(days=28)).isoformat()))]
     havuz = [dict(r) for r in conn.execute(
         "SELECT * FROM haftalik_plan WHERE bolum=? AND lokasyon=? AND tarih='' ORDER BY sira, id",
         (bolum, lok))]
-    hepsi = satirlar + devreden + havuz
+    hepsi = satirlar + havuz
+    for s in hepsi:
+        s['kolon'] = s.get('kolon') or ''
     if hepsi:
         # O gün GERÇEKTEN üretilen (kod normalize: operatörün boşluklu/küçük yazımı)
         tarihli = [s['tarih'] for s in hepsi if s['tarih']]
         uretim = {}
         if tarihli:
+            # İtalya kartı haftanın toplamını okur (pazartesi + 6 gün) → pencere 6 gün uzar
+            son = bit + timedelta(days=6)
             for r in conn.execute(
                     "SELECT v.tarih t, u.referans_kodu k, SUM(COALESCE(u.ok_adet,0)) n "
                     "FROM uretim_kayitlari u JOIN vardiyalar v ON v.id=u.vardiya_id "
                     "WHERE v.tarih BETWEEN ? AND ? AND COALESCE(v.bolum,'kaynak')=? "
                     "AND COALESCE(v.lokasyon,'TK2')=? GROUP BY v.tarih, u.referans_kodu",
-                    (min(tarihli), bit.isoformat(), bolum, lok)):
+                    (min(tarihli), son.isoformat(), bolum, lok)):
                 anahtar = (r['t'], _hp_norm(r['k']))
                 uretim[anahtar] = uretim.get(anahtar, 0) + (r['n'] or 0)
         tanimli = {}
@@ -11384,12 +11527,19 @@ def haftalik_plan_liste():
         for s in hepsi:
             n = _hp_norm(s['referans_kodu'])
             c = cozum.get(n, n)
-            s['uretilen'] = uretim.get((s['tarih'], c), 0) if s['tarih'] else 0
+            if not s['tarih']:
+                s['uretilen'] = 0
+            elif s['kolon'] == 'italya':      # haftanın toplamı (pazartesi–pazar)
+                d0 = date.fromisoformat(s['tarih'])
+                s['uretilen'] = sum(uretim.get(((d0 + timedelta(days=i)).isoformat(), c), 0)
+                                    for i in range(7))
+            else:
+                s['uretilen'] = uretim.get((s['tarih'], c), 0)
             s['plan'] = plan.get(c)
             s['tanimli'] = n in cozum
             s['cozulen'] = tanimli[c] if (n in cozum and c != n) else ''
     return jsonify({'bas': bas.isoformat(), 'bit': bit.isoformat(), 'bugun': bugun.isoformat(),
-                    'satirlar': satirlar, 'devreden': devreden, 'havuz': havuz})
+                    'satirlar': satirlar, 'havuz': havuz})
 
 
 @app.route('/api/haftalik_plan', methods=['POST'])
@@ -11397,7 +11547,7 @@ def haftalik_plan_liste():
 def haftalik_plan_ekle():
     data = request.get_json(silent=True) or {}
     try:
-        f = _hp_alanlar(data, kismi=False)
+        f = _hp_yer_duzelt(_hp_alanlar(data, kismi=False))
     except ValueError as e:
         return jsonify({'hata': str(e)}), 400
     bolum = (data.get('bolum') or 'montaj').strip()
@@ -11406,11 +11556,11 @@ def haftalik_plan_ekle():
     lok = (data.get('lokasyon') or 'TK2').strip() or 'TK2'
     conn = get_db()
     sira = conn.execute("SELECT COALESCE(MAX(sira),0)+1 FROM haftalik_plan WHERE bolum=? AND lokasyon=? "
-                        "AND tarih=?", (bolum, lok, f['tarih'])).fetchone()[0]
+                        "AND tarih=? AND COALESCE(kolon,'')=?", (bolum, lok, f['tarih'], f['kolon'])).fetchone()[0]
     cur = conn.execute(
-        "INSERT INTO haftalik_plan (tarih, referans_kodu, adet, eksik_parca, notu, sira, bolum, lokasyon, "
-        "olusturan, guncelleyen) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (f['tarih'], f['referans_kodu'], f.get('adet'), f.get('eksik_parca', ''), f.get('notu', ''),
+        "INSERT INTO haftalik_plan (tarih, kolon, referans_kodu, adet, eksik_parca, notu, sira, bolum, lokasyon, "
+        "olusturan, guncelleyen) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (f['tarih'], f['kolon'], f['referans_kodu'], f.get('adet'), f.get('eksik_parca', ''), f.get('notu', ''),
          sira, bolum, lok, _hp_kullanici(), _hp_kullanici()))
     conn.commit()
     return jsonify({'ok': True, 'id': cur.lastrowid}), 201
@@ -11437,11 +11587,17 @@ def haftalik_plan_guncelle(hid):
     mevcut = conn.execute("SELECT * FROM haftalik_plan WHERE id=?", (hid,)).fetchone()
     if not mevcut:
         return jsonify({'hata': 'Kayıt bulunamadı'}), 404
-    if 'tarih' in f and f['tarih'] != mevcut['tarih']:
-        # Başka güne taşınan kart o günün SONUNA eklenir (sira_idler gelirse o geçerli)
+    try:
+        _hp_yer_duzelt(f, mevcut)
+    except ValueError as e:
+        return jsonify({'hata': str(e)}), 400
+    hedef_t = f.get('tarih', mevcut['tarih'])
+    hedef_k = f.get('kolon', mevcut['kolon'] or '')
+    if hedef_t != mevcut['tarih'] or hedef_k != (mevcut['kolon'] or ''):
+        # Başka güne/sütuna taşınan kart oranın SONUNA eklenir (sira_idler gelirse o geçerli)
         f['sira'] = conn.execute("SELECT COALESCE(MAX(sira),0)+1 FROM haftalik_plan WHERE bolum=? "
-                                 "AND lokasyon=? AND tarih=?",
-                                 (mevcut['bolum'], mevcut['lokasyon'], f['tarih'])).fetchone()[0]
+                                 "AND lokasyon=? AND tarih=? AND COALESCE(kolon,'')=?",
+                                 (mevcut['bolum'], mevcut['lokasyon'], hedef_t, hedef_k)).fetchone()[0]
     if not f and not sira_idler:
         return jsonify({'ok': True, 'degisen': 0})
     if f:
@@ -11450,10 +11606,10 @@ def haftalik_plan_guncelle(hid):
         conn.execute(f"UPDATE haftalik_plan SET {kolonlar}, updated_at=datetime('now','localtime') WHERE id=?",
                      list(f.values()) + [hid])
     if sira_idler:
-        hedef = f.get('tarih', mevcut['tarih'])
-        for i, x in enumerate(sira_idler, 1):     # yalnız aynı bölüm/tesis/gündekiler
-            conn.execute("UPDATE haftalik_plan SET sira=? WHERE id=? AND bolum=? AND lokasyon=? AND tarih=?",
-                         (i, x, mevcut['bolum'], mevcut['lokasyon'], hedef))
+        for i, x in enumerate(sira_idler, 1):     # yalnız aynı bölüm/tesis/gün/sütundakiler
+            conn.execute("UPDATE haftalik_plan SET sira=? WHERE id=? AND bolum=? AND lokasyon=? AND tarih=? "
+                         "AND COALESCE(kolon,'')=?",
+                         (i, x, mevcut['bolum'], mevcut['lokasyon'], hedef_t, hedef_k))
     conn.commit()
     return jsonify({'ok': True})
 
@@ -12789,8 +12945,10 @@ def as400_teyit_listesi():
             for satirlar in coklu[t].values():
                 for r in satirlar:
                     kn = _le.kanonik(r.get('referans', ''))
-                    if kn in gun_isaret[t]:
-                        r['isaret'] = gun_isaret[t][kn]
+                    # günlük işaret ekli yazımda KENDİ ekiyle (isaret_anahtari, 2026-12-01)
+                    ik = _le.isaret_anahtari(r.get('referans', ''))
+                    if ik in gun_isaret[t]:
+                        r['isaret'] = gun_isaret[t][ik]
                     if kn in kalici_isaret:
                         r['kalici_haric'] = True
                     if kn in cop_isaret.get(t, ()):
@@ -12852,8 +13010,11 @@ def as400_teyit_isaret():
             _sys.path.insert(0, _d)
         import launch_esle as _le
         ref_norm = _le.kanonik(referans)
+        # GÜNLÜK işaret ekli yazımda kendi ekiyle (2026-12-01, 10.130.4453A 1.op): ara op
+        # satırının '⊘ gerek yok'u ana ürünü de işaretliyordu. Kalıcı/cop kanonik kalır.
+        ref_key = _le.isaret_anahtari(referans) if kapsam == 'gun' else ref_norm
     except Exception:
-        ref_norm = referans.upper().replace(' ', '')
+        ref_norm = ref_key = referans.upper().replace(' ', '')
     # EKLİ REFERANS (kullanıcı 2026-10-02, '10.300.2757W-10(hazırlık)'): eşleşme anahtarı
     # parantez / op / ist ekini atar → kalıcı işaret ANA ÜRÜNÜ (10.300.2757W-10) her gün
     # teyit dışı yapardı ve hazırlık satırı yine listede kalırdı. Bu satırlar için
@@ -12869,25 +13030,25 @@ def as400_teyit_isaret():
             # bölüme bakılmaz (sistemin koyduğu 'hata' işaretinde bölüm boş olabilir, 2026-10-14)
             conn.execute(
                 "DELETE FROM as400_teyit_isaret WHERE kapsam='gun' AND uretim_tarihi=? AND referans=?",
-                (u_tarih, ref_norm))
+                (u_tarih, ref_key))
         elif kaldir:
             conn.execute(
                 "DELETE FROM as400_teyit_isaret WHERE kapsam=? AND uretim_tarihi=? AND bolum=? AND referans=?",
-                (kapsam, u_tarih, bolum, ref_norm))
+                (kapsam, u_tarih, bolum, ref_key))
         else:
             if kapsam == 'gun':
                 # (gün, referans) başına TEK günlük işaret: okuma bölüme bakmıyor; sistemin bölümsüz
                 # 'hata' işaretinin yanına ikinci satır açılırsa hangisinin okunacağı belirsizdi
                 conn.execute("DELETE FROM as400_teyit_isaret WHERE kapsam='gun' AND uretim_tarihi=? "
-                             "AND referans=? AND bolum<>?", (u_tarih, ref_norm, bolum))
+                             "AND referans=? AND bolum<>?", (u_tarih, ref_key, bolum))
             conn.execute(
                 "INSERT INTO as400_teyit_isaret (kapsam, uretim_tarihi, bolum, referans, durum, aciklama, olusturan) "
                 "VALUES (?,?,?,?,?,?,?) "
                 "ON CONFLICT(kapsam, uretim_tarihi, bolum, referans) "
                 "DO UPDATE SET durum=excluded.durum, aciklama=excluded.aciklama, olusturan=excluded.olusturan",
-                (kapsam, u_tarih, bolum, ref_norm, durum, aciklama, kullanici))
+                (kapsam, u_tarih, bolum, ref_key, durum, aciklama, kullanici))
         conn.commit()
-        return jsonify({'basarili': True, 'kapsam': kapsam, 'durum': durum, 'referans': ref_norm, 'kaldirildi': kaldir})
+        return jsonify({'basarili': True, 'kapsam': kapsam, 'durum': durum, 'referans': ref_key, 'kaldirildi': kaldir})
     except Exception as e:
         conn.rollback()
         return jsonify({'hata': str(e)}), 400
@@ -13444,7 +13605,7 @@ def _kapasite_reddi(conn, referans, uretim_tarihi, adet):
         if _d not in _sys.path:
             _sys.path.insert(0, _d)
         import launch_esle as _lk
-        kanon = _lk.kanonik(referans)
+        kanon = _lk.isaret_anahtari(referans)    # günlük işaret anahtarı (ekli yazım kendi ekiyle)
         # Kullanıcı bu satırı açıkça onayladıysa geç
         onay = conn.execute(
             "SELECT 1 FROM as400_teyit_isaret WHERE kapsam='gun' AND uretim_tarihi=? "
@@ -13541,14 +13702,14 @@ def _hata_kontrole_ayir(conn, satirlar, sonuclar, bas, kullanici):
         import launch_esle as _le
         bolum = {}
         for s in satirlar or []:
-            bolum.setdefault(_le.kanonik(s.get('referans') or ''), s.get('bolum') or '')
+            bolum.setdefault(_le.isaret_anahtari(s.get('referans') or ''), s.get('bolum') or '')
         for x in (sonuclar or [])[bas:]:
             if x.get('sonuc') != 'hata':
                 continue
             ref, t = (x.get('referans') or '').strip(), (x.get('uretim_tarihi') or '').strip()
             if not ref or not t:
                 continue
-            kn = _le.kanonik(ref)
+            kn = _le.isaret_anahtari(ref)    # günlük işaret anahtarı (ekli yazım kendi ekiyle)
             var = conn.execute("SELECT bolum, durum FROM as400_teyit_isaret WHERE kapsam='gun' "
                                "AND uretim_tarihi=? AND referans=?", (t, kn)).fetchall()
             if any(r['durum'] in ('kontrol', 'gerek_yok') for r in var):
@@ -17956,7 +18117,8 @@ def _oto_kuyruk_olustur(conn, tarihler):
     launchQ, cfiQ, copQ, sabah = [], [], [], []
 
     def isr(t, r):
-        d = gun_isaret.get(t, {}).get(_le.kanonik(r.get('referans', '')), '')
+        # ekli yazım ('X 1.op') KENDİ ekiyle aranır — ana ürünün işaretini almaz (2026-12-01)
+        d = gun_isaret.get(t, {}).get(_le.isaret_anahtari(r.get('referans', '')), '')
         # gönderim hatası → otomatik tekrar YOK; 'gerek_yok' = BU SEFERLİK teyit gerekmez
         # (kullanıcı 2026-11-13) → o gün dokunulmaz, sonraki günler normal akar
         return 'kontrol' if d in ('hata', 'gerek_yok') else d
@@ -18255,10 +18417,14 @@ def _mutabakat_uygula(conn, tarih, kullanici='oto-mutabakat'):
     harita = {}
     for kat, satirlar in gun.items():
         for r in satirlar:
-            harita.setdefault(_le.kanonik(r.get('referans') or ''), (kat, r))
+            kn = _le.kanonik(r.get('referans') or '')
+            # Ara op ('X 1.op') ile ana ürün (X) aynı kanonik koda düşer; ERP farkı ana
+            # ürünündür → ana ürün satırı tercih edilir (2026-12-01)
+            if kn not in harita or (harita[kn][0] == 'ARAOP' and kat != 'ARAOP'):
+                harita[kn] = (kat, r)
     # O günün kullanıcı işaretleri (kuyrukla aynı kaynak) — kalıcı 'gerek_yok'
-    # zaten HARIC kategorisi olarak geliyor.
-    gun_isaret = {_le.kanonik(r['referans'] or ''): ('kontrol' if r['durum'] == 'hata' else r['durum'])
+    # zaten HARIC kategorisi olarak geliyor. Anahtar isaret_anahtari (saklandığı gibi).
+    gun_isaret = {(r['referans'] or ''): ('kontrol' if r['durum'] == 'hata' else r['durum'])
                   for r in conn.execute(
         "SELECT referans, durum FROM as400_teyit_isaret WHERE kapsam='gun' AND uretim_tarihi=?",
         (tarih,)).fetchall()}
@@ -18282,7 +18448,7 @@ def _mutabakat_uygula(conn, tarih, kullanici='oto-mutabakat'):
             rapor.append({**f, 'karar': 'Eksik teyit ama AS400 eşlemesi bulunamadı — elle bakın'})
             continue
         kat, r = kat_satir
-        im = gun_isaret.get(f['kanonik'], '')
+        im = gun_isaret.get(_le.isaret_anahtari(r.get('referans') or ''), '')
         if kat == 'HARIC':
             rapor.append({**f, 'karar': 'Teyit gerekmez işaretli / teyit dışı — fark GÖNDERİLMEDİ'})
             continue
@@ -18519,7 +18685,7 @@ def as400_oto_kosu():
         for r in conn.execute(
                 "SELECT uretim_tarihi, referans FROM as400_teyit_isaret WHERE kapsam='gun' "
                 "AND durum <> 'hata'").fetchall():
-            gunluk.add((r['uretim_tarihi'] or '', _le.kanonik(r['referans'] or '')))
+            gunluk.add((r['uretim_tarihi'] or '', r['referans'] or ''))   # isaret_anahtari olarak saklı
 
         # ERP KANALI (2026-07-30, 94.ltk.704 olayı): robot hareketi ERP'ye YAZDIĞI
         # hâlde ekran doğrulaması tutmazsa log'a 'hata' düşer ve satır sonsuza
@@ -18532,7 +18698,7 @@ def as400_oto_kosu():
                 kod = (s.get('referans') or s.get('article') or '').strip()
                 kn = _le.kanonik(kod)
                 if kod and kn and kn not in kalici and (s.get('tarih') or '', kn) not in basarili \
-                        and (s.get('tarih') or '', kn) not in gunluk:
+                        and (s.get('tarih') or '', _le.isaret_anahtari(kod)) not in gunluk:
                     # ERP sorgusu TAM eşleşme; operatör kodu küçük harfle yazmış
                     # olabilir (94.ltk.704 ⇄ ERP'de 94.LTK.704). Her iki yazımı da
                     # sor — sonuç zaten kanonik anahtarla toplanıyor.
@@ -19632,8 +19798,18 @@ def bakim_eslesme_liste():
             'secim_grubu': bool(_ariza_secim_grubu(ad)),
         })
     makineler.sort(key=lambda m: (m['bolum'], -m['kullanim'], m['ad']))
-    kat = [{'kod': r['kod'], 'ad': r['ad'], 'yer': (r['yol'] or '').split('›')[-1].strip()}
-           for r in _bakim_katalog(conn, lok)]
+    # PASİF KARTLAR DA LİSTELENİR (2026-11-30): TK1 hidrolik preslerin bakımdaki 52
+    # kartından yalnız 13'ü aktif (TKHP01-06, 13-18, 47 — bakımın teyidi). Forge'daki
+    # pres numarası (Hidrolik Pres 12, 19…) TKHP numarası DEĞİL; doğru kart saha
+    # etiketinden okunur. Pasif kart SEÇİLEMEZ (bakım pasif makinede formu 409 ile
+    # reddeder) ama görünür: etikette pasif kod çıkarsa "bakımda aktif edilmeli".
+    def _dogal(s):
+        return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', s or '')]
+    kat = [{'kod': r['kod'], 'ad': r['ad'], 'yer': (r['yol'] or '').split('›')[-1].strip(),
+            'durum': r['durum']}
+           for r in conn.execute("SELECT kod, ad, yol, durum FROM bakim_makineleri "
+                                 "WHERE lokasyon=? AND durum IN ('aktif','pasif')", (lok,))]
+    kat.sort(key=lambda k: (_dogal(k['yer']), _dogal(k['kod'])))
     return jsonify({'tesis': lok, 'makineler': makineler, 'katalog': kat,
                     'gun': ESLESME_GUN, 'bakim_hazir': _bakim_hazir(cfg)})
 

@@ -1648,6 +1648,34 @@ def init_db(_ikinci_tur=False):
         )
     ''')
     c.execute('CREATE INDEX IF NOT EXISTS ix_haftalik_plan ON haftalik_plan(bolum, lokasyon, tarih)')
+    # kolon (kullanıcı 2026-12-01): '' = gün kartı · 'italya' = o haftanın İtalya sütunu
+    # ("çarşamba günlerinin yanına bir sütun; haftalık İtalya için üretilecek kodlar").
+    # İtalya kartında tarih = haftanın PAZARTESİSİ (hafta anahtarı).
+    try:
+        c.execute("ALTER TABLE haftalik_plan ADD COLUMN kolon TEXT DEFAULT ''")
+    except Exception:
+        pass
+
+    # PANEL ERİŞİM KAYDI (kullanıcı 2026-12-01): "sadece benim görebileceğim bir log
+    # sayfası; hangi kullanıcının ne zaman girip dashboard'da neye baktığını göreyim".
+    # olay: giris | giris_hata | cikis | acilis (panel açıldı/yenilendi) | sayfa | gizli
+    # (sekme arka plana gitti — yalnız süre hesabı için). baslik = o anki üst şerit
+    # (ör. 'TK2 ▸ Montaj ▸ İş Yönetimi'). sekme = tarayıcı sekmesi kimliği (süre hesabı).
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS panel_erisim_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            kullanici_id INTEGER,
+            kullanici_adi TEXT DEFAULT '',
+            olay TEXT NOT NULL,
+            sayfa TEXT DEFAULT '',
+            baslik TEXT DEFAULT '',
+            sekme TEXT DEFAULT '',
+            ip TEXT DEFAULT '',
+            cihaz TEXT DEFAULT ''
+        )
+    ''')
+    c.execute('CREATE INDEX IF NOT EXISTS ix_panel_erisim_ts ON panel_erisim_log(ts)')
 
     # BÖLÜM KAPASİTESİ (kullanıcı 2026-10-21): bölüm başına elle girilen kişi / günlük saat /
     # verim (boş = Ana Veri 'Aylık NçS' varsayılanı). Anahtar 'TK2|kaynak', 'TK1|tel' …
