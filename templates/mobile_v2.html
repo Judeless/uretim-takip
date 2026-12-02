@@ -4114,20 +4114,28 @@ window.__I18N_SOZLUK__ = {
         rsel.innerHTML = '<option value="Plastik Enjeksiyon" selected>Plastik Enjeksiyon</option>';
         rsel.onchange = null;
       } else if (bolum === 'isleme') {
-        // Sabit makine tabanlı bölüm: dinamik liste (backend taban + vardiyalardan
-        // DISTINCT) + "yeni ekle".
+        // İŞLEME (2026-12-02): Cofle'de SABİT makine listesi — ad bakım kodu (TKMA12…),
+        // yanında bakım adı; "+ Yeni ekle" yok (eski serbest ad 'Tezgah 1' kaldırıldı).
+        // Sunucu düz ad listesi dönerse (markalı kurulum) eski dinamik davranış + "yeni ekle".
         robotWrap.style.display = 'block';
-        if (robotLabel) robotLabel.textContent = 'Tezgah';
-        rsel.innerHTML = '<option value="">Seçin...</option>' +
-                         '<option value="__yeni__">+ Yeni ekle...</option>';
+        if (robotLabel) robotLabel.textContent = 'Makine';
+        rsel.innerHTML = '<option value="">Seçin...</option>';
         rsel.onchange = montajHatSecimDegisti;
-        fetch('/api/robotlar?bolum=' + bolum).then(function (r) { return r.json(); }).then(function (list) {
-          var yeniOpt = Array.from(rsel.options).find(function (o) { return o.value === '__yeni__'; });
-          list.forEach(function (ad) {
+        fetch('/api/robotlar?bolum=' + bolum + '&secim=1').then(function (r) { return r.json(); }).then(function (list) {
+          list = list || [];
+          var sabit = list.length && typeof list[0] === 'object';
+          list.forEach(function (x) {
+            var ad = (typeof x === 'object') ? x.ad : x;
             var opt = document.createElement('option');
-            opt.value = ad; opt.textContent = ad;
-            if (yeniOpt) rsel.insertBefore(opt, yeniOpt); else rsel.appendChild(opt);
+            opt.value = ad;
+            opt.textContent = (typeof x === 'object' && x.etiket) ? ad + ' · ' + x.etiket : ad;
+            rsel.appendChild(opt);
           });
+          if (!sabit) {
+            var yeni = document.createElement('option');
+            yeni.value = '__yeni__'; yeni.textContent = '+ Yeni ekle...';
+            rsel.appendChild(yeni);
+          }
           sonHatUygula(bolum);
         }).catch(function () { });
       } else {
@@ -4981,7 +4989,7 @@ window.__I18N_SOZLUK__ = {
         // (plastikte "Makine" secicisi varken "Robot seciniz" demesi kafa karistiriyordu).
         // Varsayilan 'Makine' \u2014 yeni bir bolum eklenip buraya yazilmasi unutulursa
         // en azindan 'Robot' gibi yanlis bir sey demez.
-        var _alanAdlari = { kaynak: 'Robot', montaj: 'Hat', isleme: 'Tezgah',
+        var _alanAdlari = { kaynak: 'Robot', montaj: 'Hat', isleme: 'Makine',
                             metal: 'Makine', lazer: 'Makine', pres: 'Makine',
                             plastik: 'Makine' };
         var alanAdi = _alanAdlari[bolum] || 'Makine';

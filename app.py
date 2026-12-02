@@ -685,6 +685,23 @@ HAT_SAYAC_CIHAZI = {'LF-LFP': 'YF1',
 KAYNAK_ROBOTLARI = [f'ABB{i}' for i in range(1, 10)] + ['Punta Kaynak']
 TEK_ISTASYONLU_KAYNAK = frozenset({'Punta Kaynak'})
 
+# İŞLEME MAKİNELERİ (kullanıcı 2026-12-02): "işleme bölümü için TKMA12 TKMA13 TKMA14 ve
+# TKMA03, TKMA04 hatlarını oluşturalım, bunları makineleri eşleyelim". Makine adı = BAKIM
+# KODU → otonom bakım / arıza eşleşmesi kendiliğinden (bkz. _bakim_kodu). Eskiden işleme
+# listesi operatörün "+ Yeni ekle" ile yazdığı serbest adlardı ('Tezgah 1'); o ad seçim
+# listelerinden KALDIRILDI, eski kayıtları olduğu gibi durur (dashboard geçmiş filtreleri).
+ISLEME_MAKINELERI = ['TKMA12', 'TKMA13', 'TKMA14', 'TKMA03', 'TKMA04']
+ISLEME_ETIKET = {'TKMA12': 'Otomatik Matkap Tezgahı 1', 'TKMA13': 'Otomatik Matkap Tezgahı 2',
+                 'TKMA14': 'Otomatik Matkap Tezgahı 3', 'TKMA03': 'Matkap', 'TKMA04': 'Matkap'}
+# Seçim / eşleştirme listelerinden kaldırılan eski makine adları — (lokasyon, ad).
+# Kayıtları silinmez; yalnız yeni vardiyada seçilemez ve eşleştirme panelinde görünmez.
+KALDIRILAN_MAKINELER = frozenset({('TK2', 'Tezgah 1')})
+_BAKIM_KOD_RE = re.compile(r'TK[A-Z]{2}\d{2}')
+# Kod içi VARSAYILAN eşleşme — sunucudaki bakim_config.json'da yoksa da geçerli olsun
+# diye (EN DÜŞÜK öncelik: panel > ayar dosyası > bu). 9. robot (kullanıcı 2026-12-02:
+# "kaynak hattında 9. robotu oluşturup onu da eşle").
+BAKIM_VARSAYILAN_ESLESME = {'ABB9': 'TKRK09'}
+
 
 def kaynak_istasyon_sayisi(robot_no):
     """Kaynak makinesinin istasyon sayısı (varsayılan 2, punta 1).
@@ -6337,6 +6354,17 @@ def robot_listesi():
         # Geçmiş vardiyalar bu isimlerle kayıtlı kalır (TK1_ROBOT_NOLARI'nda duruyorlar).
         return jsonify(['LF-LFP', 'Iveco']
                        + [f'TK1-M{i}' for i in range(1, 8)])
+    # İŞLEME (Cofle, 2026-12-02): sabit makine listesi, ad = bakım kodu. secim=1 (mobil
+    # vardiya açılışı) → YALNIZ güncel makineler, bakım adıyla etiketli; parametresiz
+    # (dashboard filtreleri) → güncel makineler + geçmiş vardiyaların adları ('Tezgah 1').
+    if bolum == 'isleme' and KUR.cofle_mi():
+        if request.args.get('secim'):
+            return jsonify([{'ad': m, 'etiket': ISLEME_ETIKET.get(m, '')} for m in ISLEME_MAKINELERI])
+        rows = get_db().execute(
+            "SELECT DISTINCT robot_no FROM vardiyalar WHERE COALESCE(bolum,'')='isleme' "
+            "AND robot_no IS NOT NULL AND robot_no != '' ORDER BY robot_no").fetchall()
+        return jsonify(ISLEME_MAKINELERI + [r['robot_no'] for r in rows
+                                            if r['robot_no'] not in ISLEME_MAKINELERI])
     # Sabit makine tabanı olan bölümler (liste her zaman tam görünür; DISTINCT ekstraları eklenir)
     # pres BURADA DEĞİL: hattı sabit (aşağıda), makineleri üretim kaydında seçilir.
     # plastik BURADA DEĞİL (2026-08-18): pres gibi hattı sabit, makineleri üretim
@@ -19078,10 +19106,24 @@ def _bakim_eslesme_db(conn, makine, lokasyon):
 
 def _bakim_eslesme_yaz(conn, makine, lokasyon, kod, tanimlayan):
     """Amirin atamasını kalıcılaştırır. Seçim gruplarında YAZILMAZ: orada
-    makine her talepte değişiyor (operatör seçiyor), sabitlemek yanlış olur."""
+    makine her talepte değişiyor (operatör seçiyor), sabitlemek yanlış olur.
+
+    EŞLEŞMESİ OLAN MAKİNEDE DE YAZILMAZ (kullanıcı 2026-12-02): eşleşmeler artık
+    Arıza Onay › Makine eşleştirme ekranında sahaya bakılarak yapılıyor. Arızada
+    seçilen kod yalnız O ARIZANIN makinesidir (ör. M2 masasındaki test cihazı) —
+    02.12'de M2'nin perçin eşleşmesi (TKPM02) bir arıza onayıyla TKFT16'ya döndü.
+    Yalnız hiç eşleşmesi olmayan makinede ilk atama kalıcı olur."""
     makine = str(makine or '').strip()
     kod = str(kod or '').strip().upper()
     if not makine or not kod or _ariza_secim_grubu(makine):
+        return False
+    try:
+        mevcut = _bakim_kodu(_bakim_config(), makine, lokasyon, conn)
+    except Exception:
+        mevcut = ''
+    if mevcut:
+        if mevcut.upper() != kod:
+            print(f'[BAKIM] eşleşme korunuyor: {makine} ({lokasyon}) = {mevcut}; arızada seçilen {kod} yalnız o kayda yazıldı')
         return False
     try:
         conn.execute(
@@ -19115,8 +19157,21 @@ def _bakim_kodu(cfg, makine, lokasyon=None, conn=None):
         if kod:
             return kod
     for k, v in (cfg.get('makine_eslesme') or {}).items():
-        if str(k).strip().lower() == m:
-            return str(v or '').strip()
+        if str(k).strip().lower() == m and str(v or '').strip():
+            return str(v).strip()          # boş değer = eşleşme yok → aşağıdakilere bakılır
+    for k, v in BAKIM_VARSAYILAN_ESLESME.items():
+        if k.lower() == m:
+            return v
+    # Adı BAKIM KODUNUN KENDİSİ olan makine (işleme TKMA12…, 2026-12-02): eşleşme odur —
+    # yalnız katalogda AKTİF kart varsa (pasif karta bakım formu 409 ile reddeder).
+    kod = m.upper()
+    if conn is not None and _BAKIM_KOD_RE.fullmatch(kod):
+        try:
+            if conn.execute("SELECT 1 FROM bakim_makineleri WHERE kod=? AND durum='aktif'",
+                            (kod,)).fetchone():
+                return kod
+        except Exception:
+            pass
     return ''
 
 
@@ -19713,7 +19768,7 @@ def _eslesme_forge_makineleri(conn, lok):
 
     def ekle(ad, bolum, n=0, son=''):
         ad = str(ad or '').strip()
-        if not ad or ad in GIZLI_HATLAR:
+        if not ad or ad in GIZLI_HATLAR or (lok, ad) in KALDIRILAN_MAKINELER:
             return
         d = out.setdefault(ad, {'bolum': bolum or '', 'kullanim': 0, 'son': ''})
         d['bolum'] = d['bolum'] or (bolum or '')
@@ -19749,6 +19804,13 @@ def _eslesme_forge_makineleri(conn, lok):
                 ekle(mak[i - 1], kb, r['n'], r['son'])
     for r in conn.execute("SELECT forge_makine FROM bakim_makine_eslesme WHERE lokasyon=?", (lok,)):
         ekle(r['forge_makine'], '')
+    # Sabit makine listeleri (2026-12-02): kullanılmamış olsalar da görünsünler —
+    # ABB9 (9. robot) ve işleme makineleri (TKMA…) son 60 günde vardiya görmemiş olabilir.
+    if lok == 'TK2' and KUR.cofle_mi():
+        for m in KAYNAK_ROBOTLARI:
+            ekle(m, 'kaynak')
+        for m in ISLEME_MAKINELERI:
+            ekle(m, 'isleme')
     return out
 
 
@@ -19768,8 +19830,9 @@ def bakim_eslesme_liste():
     panel = {r['forge_makine'].strip().lower(): dict(r) for r in conn.execute(
         "SELECT forge_makine, bakim_kodu, tanimlayan, tanim_ts FROM bakim_makine_eslesme WHERE lokasyon=?",
         (lok,))}
-    cfg_es = {str(k).strip().lower(): str(v or '').strip().upper()
-              for k, v in (cfg.get('makine_eslesme') or {}).items()}
+    cfg_es = {k.lower(): v for k, v in BAKIM_VARSAYILAN_ESLESME.items()}   # en düşük öncelik
+    cfg_es.update({str(k).strip().lower(): str(v or '').strip().upper()
+                   for k, v in (cfg.get('makine_eslesme') or {}).items() if str(v or '').strip()})
     otonom = {}
     try:
         for r in conn.execute(
@@ -19785,6 +19848,8 @@ def bakim_eslesme_liste():
             kod, kaynak = p['bakim_kodu'].strip().upper(), 'panel'
         elif cfg_es.get(ad.lower()):
             kod, kaynak, p = cfg_es[ad.lower()], 'ayar', None
+        elif _BAKIM_KOD_RE.fullmatch(ad.upper()) and (katalog.get(ad.upper()) or {}).get('durum') == 'aktif':
+            kod, kaynak, p = ad.upper(), 'ad', None       # adı bakım kodu (işleme TKMA…)
         else:
             kod, kaynak, p = '', '', None
         k = katalog.get(kod) or {}

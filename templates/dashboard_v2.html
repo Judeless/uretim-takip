@@ -23654,6 +23654,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                 dur.push(m.kaynak === 'panel'
                   ? '<span style="color:var(--success);font-weight:700">Panelde eşlendi</span>' +
                     (m.tanimlayan ? ' <span style="color:var(--muted)">· ' + esc(m.tanimlayan) + '</span>' : '')
+                  : m.kaynak === 'ad'
+                  ? '<span style="color:var(--success);font-weight:700">Makine adı bakım kodu</span>'
                   : '<span style="color:var(--muted)">Ayar dosyasından</span>');
                 dur.push(m.otonom_gun
                   ? 'Otonom özet: son 30 günde ' + m.otonom_gun + ' gün' + (m.form_bekleniyor ? ' · <b>form bekleniyor</b>' : ' · form beklenmiyor')
@@ -23675,7 +23677,9 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
           var m = ((_es.veri || {}).makineler || [])[i];
           if (!m) return;
           if (!kod && m.kaynak !== 'panel') {
-            toast('Bu eşleşme ayar dosyasından geliyor — başka bir bakım makinesi seçerek değiştirebilirsiniz', 'info');
+            toast(m.kaynak === 'ad'
+                ? 'Makinenin adı bakım kodu — eşleşme kaldırılamaz; başka bir bakım makinesi seçerek değiştirebilirsiniz'
+                : 'Bu eşleşme ayar dosyasından geliyor — başka bir bakım makinesi seçerek değiştirebilirsiniz', 'info');
             eslesmeCiz();
             return;
           }
