@@ -20239,6 +20239,12 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                         ' onchange="as4OtoToggle(\'transfer_iptal\', {etkin:this.checked})" style="width:15px;height:15px">🔄 Transfer iptali (' + esc(t.saat || '16:45') + ')</label>' +
                     '<label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="Robot ekrana girer, satırı doğrular ama Shift+F4\'e BASMAZ"><input type="checkbox" ' + (t.dryrun ? 'checked' : '') +
                         ' onchange="as4OtoToggle(\'transfer_iptal\', {dryrun:this.checked})" style="width:15px;height:15px">🧪 DRYRUN (deneme — silme yok)</label>' +
+                    // PCOMM oturumu (2026-12-03): A/B asılı kalınca yeni pencereler C/D açılıyor
+                    '<label style="display:flex;gap:6px;align-items:center" title="Transfer robotunun kullandığı PCOMM oturumu (pencere başlığındaki harf). Manuel iptal ve 16:45 koşusu bunu kullanır.">🖥 PCOMM oturumu ' +
+                        '<select class="rt-row-select" onchange="as4OtoToggle(\'transfer_iptal\', {oturum:this.value})">' +
+                        ['A', 'B', 'C', 'D', 'E', 'F'].map(function (h) {
+                            return '<option value="' + h + '"' + ((t.oturum || 'B') === h ? ' selected' : '') + '>' + h + '</option>';
+                        }).join('') + '</select></label>' +
                     ajanRozet + '</div>';
 
                 var kosular = d.kosular || [];

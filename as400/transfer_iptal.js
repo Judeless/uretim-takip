@@ -19,12 +19,18 @@
 // ═══════════════════════════════════════════════════════════════════
 var args = WScript.Arguments;
 if (args.length < 5) { WScript.Echo("HATA: arguman eksik (kayitYil kayitNo satirNo article adet [DRYRUN])"); WScript.Echo("SONUC=IPTAL"); WScript.Quit(2); }
+// OTURUM (2026-12-03): varsayilan B; app oto_config.transfer_iptal.oturum'dan
+// "OTURUM=C" gibi ek arguman gecirir — sunucuda PCOMM A/B asili kalip yeni
+// pencereler C/D adiyla acildiginda robot onlarla calisabilsin.
 var OTURUM = "B";
 var KYIL = "" + args(0), KNO = "" + args(1), SATIR = "" + args(2);
 var ARTICLE = ("" + args(3)).replace(/^\s+|\s+$/g, ""), ADET = "" + args(4);
 var DRYRUN = false;
-for (var ai = 5; ai < args.length; ai++)
-    if (("" + args(ai)).toUpperCase() === "DRYRUN") DRYRUN = true;
+for (var ai = 5; ai < args.length; ai++) {
+    var ek = ("" + args(ai)).toUpperCase();
+    if (ek === "DRYRUN") DRYRUN = true;
+    else if (/^OTURUM=[A-Z]$/.test(ek)) OTURUM = ek.charAt(7);
+}
 // ARTICLE filtresi cfi_gir.js ile AYNI kurala cekildi (2026-07-31): eski beyaz
 // liste alt cizgiyi eliyordu → '10.300.1992A_LK' gibi kodlarin transferi 16:45
 // oto kosusunda da "gecersiz parametre" ile atlaniyordu. Gercek riskler: PCOMM

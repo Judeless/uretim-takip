@@ -17536,6 +17536,8 @@ def _transfer_iptal_calistir(conn, satirlar, kullanici, dryrun=False):
     Her sonuç as400_transfer_log'a yazılır. Döner: sonuclar."""
     sonuclar = []
     ust_uste_robot_hata = 0
+    _ot = str(_oto_config()['transfer_iptal'].get('oturum') or 'B').strip().upper()
+    oturum_arg = [f'OTURUM={_ot}'] if re.fullmatch(r'[A-Z]', _ot) and _ot != 'B' else []
     for idx, s in enumerate(satirlar):
         if _AS400_DURDUR.is_set():
             for kalan in satirlar[idx:]:
@@ -17567,7 +17569,7 @@ def _transfer_iptal_calistir(conn, satirlar, kullanici, dryrun=False):
             _transfer_logla(conn, kaydet, 'atlandi', 'Zaten iptal edilmiş', kullanici)
             continue
         adet_arg = ('%g' % adet)
-        robot_args = [m.group(1), m.group(2), satir, article, adet_arg] + (['DRYRUN'] if dryrun else [])
+        robot_args = [m.group(1), m.group(2), satir, article, adet_arg] + (['DRYRUN'] if dryrun else []) + oturum_arg
         cikti, robot_hata = _as400_robot_calistir('transfer_iptal.js', robot_args, 90)
         if robot_hata:
             sonuclar.append({**kaydet, 'sonuc': 'hata', 'mesaj': robot_hata})
@@ -17659,7 +17661,9 @@ def as400_transfer_iptal():
 # ─────────────────────────────────────────────────────────────
 _OTO_CONFIG_YOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'as400', 'oto_config.json')
 _OTO_VARSAYILAN = {
-    'transfer_iptal': {'etkin': True, 'saat': '16:45', 'gunler': 60, 'dryrun': False},
+    # oturum (2026-12-03): robotun kullandığı PCOMM oturum harfi. Sunucuda A/B asılı
+    # kalıp yeni pencereler C/D açılınca panelden değiştirilir (restart gerekmez).
+    'transfer_iptal': {'etkin': True, 'saat': '16:45', 'gunler': 60, 'dryrun': False, 'oturum': 'B'},
     'oto_teyit':      {'etkin': True, 'saat': '17:10', 'gunler': 3},
     # ERKEN TEYİT (2026-08-18, kullanıcı isteği): operatör bir referansı
     # "tamamlandı" işaretleyince gecikme_dk sonra o referansın teyidi gün
@@ -18795,6 +18799,11 @@ def as400_oto_config_degistir():
         cfg[tur]['etkin'] = bool(data.get('etkin'))
     if 'dryrun' in data and tur == 'transfer_iptal':
         cfg[tur]['dryrun'] = bool(data.get('dryrun'))
+    if 'oturum' in data and tur == 'transfer_iptal':
+        ot = str(data.get('oturum') or '').strip().upper()
+        if not re.fullmatch(r'[A-Z]', ot):
+            return jsonify({'hata': 'oturum tek harf olmalı (A–Z)'}), 400
+        cfg[tur]['oturum'] = ot
     # CFI IMPORT'A GEÇİŞ (kullanıcı 2026-09-09, Stefano "start with CFI"):
     # panelden tek düğmeyle etkin + canli_onay + dogrulama_bmmaf0 birlikte
     # açılır/kapanır — sunucuda JSON elle düzenlenmesin (bozuk config dersi).
