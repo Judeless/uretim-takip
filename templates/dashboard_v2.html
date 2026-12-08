@@ -19698,7 +19698,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                         // Forge'daki üst kod (işleme / kaynak sonrası) — plana alt kod girdi
                         (s.ust_kod ? ' <span style="font-size:.72rem;font-weight:500;color:var(--muted)" title="' +
                             esc('Forge referansı ' + s.ust_kod + ' — plana bunun ' +
-                                (_kpPlan === 'metal' ? 'enjeksiyonda basılan (döküm) kodu' : 'alt kodu') + ' girdi') +
+                                (_kpPlan === 'metal' ? 'enjeksiyonda basılan (döküm) kodu'
+                                    : _kpPlan === 'tk1tel' ? 'TK1\'de üretilen W\'lu (fasona giden) kodu' : 'alt kodu') + ' girdi') +
                             '">↑ ' + esc(s.ust_kod) + '</span>' : '') +
                         (s.bildirim_id ? ' <span title="malzemesi geldi (+' + esc(String(s.bildirim_artis || 0)) +
                             ') — emir açılabilir" style="font-size:.85rem">📣</span>' : '') +

@@ -15669,6 +15669,9 @@ KP_PROFILLER = {
         'opr_net': True, 'mrp_cfi': True,
         # İş Yönetimi TK1 tel'de yok (IS_TAKIBI_BOLUMLERI) → 'iş emrine ekle' düğmesi yok
         'is_emri': False,
+        # FASON W KODU (kullanıcı 2026-12-08): tel X'in ağacında X+'W' varsa ana kod W'lu kod
+        # (bkz. _kp_fason_w_ana) — X tip F / rota 'T' = fason, X+'W' rota NROPE = TK1 üretimi.
+        'fason_w_ana': True,
     },
 }
 
@@ -16358,6 +16361,42 @@ def _kp_siralari_yenile(conn, pf=None):
     return True
 
 
+def _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi):
+    """TK1 TEL — FASON W KODU ANA KOD OLUR (kullanıcı 2026-12-08).
+
+    "Bazı tellerin altında fason kodu olarak W'lu kod bulunuyor, sadece eksik olarak onu
+    gösteriyor … W'lu kod varsa ana kod olarak onu baz alıp ona göre kontrol etmeliyiz."
+    ERP'de tel X (ör. 93.00.2770) tip F, rotası 'T' (0 sn) = FASON; TK1'in ürettiği
+    X+'W' (93.00.2770W, rota NROPE). X'in tek alt parçası W'lu kod olduğundan liste
+    yalnız 'X+W stok yok' diyordu. Kural (opr yerinde değişir):
+      · X'in ağacında X+'W' varsa ve W'lu kodun AÇIK EMRİ varsa → W'lu kod plana girer
+        (kendi OPR'si + kendi ağacı; ust_kod = X).
+      · X'in ağacında YALNIZ W'lu kod varsa X plandan çıkar (TK1'de işi yok).
+        Ağaçta başka parça da varsa X kalır (TK1'de montajı var, ör. 93.00.3129).
+      · W'lu kodun açık emri yoksa X eskisi gibi kalır — ihtiyaç sessizce kaybolmasın
+        (2026-12-08 verisinde 12 kod; 11'inde W stoğu ihtiyacı zaten karşılıyordu).
+    Yalnız kodun KENDİSİ + 'W' sayılır: 20.TUB.448W/30 gibi başka W'lu parçalar dokunulmaz."""
+    agac = kp.urun_agaci(cn, sorted(opr))
+    adaylar = {}                                   # X → (X+W, ağaçta yalnız o mu)
+    for k in sorted(opr):
+        alt = agac.get(k) or []
+        wk = k.upper() + 'W'
+        if any(str(a[0]).strip().upper() == wk for a in alt):
+            adaylar[k] = (wk, len(alt) == 1)
+    if not adaylar:
+        return
+    yeni = sorted({wk for wk, _ in adaylar.values()} - set(opr))
+    if yeni:
+        opr.update(kp.opr_ihtiyaclari(cn, yeni, ufuk, mrp_cfi=bool(pf.get('mrp_cfi'))))
+    for k, (wk, yalniz) in adaylar.items():
+        if wk not in opr:
+            continue                               # W'nun emri yok → X eskisi gibi
+        ust_izi.setdefault(wk, []).append(k)
+        if yalniz:
+            indirilen[k] = wk
+            opr.pop(k, None)
+
+
 def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
     """Listeyi TAMAMEN ERP'den kurar; (sonuc, hata, http_kodu) döner.
 
@@ -16428,6 +16467,8 @@ def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
                         ust_izi.setdefault(x, []).append(k)
             kodlar = sorted(_kume)
         opr = kp.opr_ihtiyaclari(cn, kodlar, ufuk, mrp_cfi=bool(pf.get('mrp_cfi')))
+        if pf.get('fason_w_ana') and opr:
+            _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi)
         # Stok burada da okunur: öncelik puanı "stokla kapanmayan adet" üzerinden
         # hesaplanıyor, stoksuz puanla kurulan sıra ilk yenilemeye kadar yanlış olurdu.
         ref_stok = kp.stoklar(cn, sorted(opr)) if opr else {}
