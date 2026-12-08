@@ -15672,6 +15672,13 @@ KP_PROFILLER = {
         # FASON W KODU (kullanıcı 2026-12-08): tel X'in ağacında X+'W' varsa ana kod W'lu kod
         # (bkz. _kp_fason_w_ana) — X tip F / rota 'T' = fason, X+'W' rota NROPE = TK1 üretimi.
         'fason_w_ana': True,
+        # W'LU HÂLİN STOĞU (kullanıcı 2026-12-08: "1. kademe alt parçası W'lu hâliyse ve o da
+        # stokta varsa zaten üretilmiş oluyor, tekrar listeye getirmenin anlamı yok"). X'in
+        # alt parçası X+'W' ise onun stoğu BU depolardan sayılır: alt parça depoları + CF
+        # (TK1 mamul) + MDT (fasona gönderilmiş — üretilmiş, fasoncuda bekliyor). 01W KAYIP
+        # DEPO (kullanıcı 2026-09-30) → yok. 08.12 verisi: W emri olmayan 23 X'in 19'unda W'lu
+        # kod MDT/01'de ihtiyacı karşılıyordu (ERP bu yüzden W emri açmamış). Panelden değişir.
+        'w_depolar': ('CF2', 'MK', '01', 'CF', 'MDT'),
     },
 }
 
@@ -15708,6 +15715,16 @@ def _kp_eksi_depolar(pf):
     cfg = _oto_config().get(pf['config']) or {}
     v = [str(x).strip().upper() for x in (cfg.get('eksi_dusulen') or []) if str(x).strip()]
     return tuple(v) or tuple(pf.get('eksi_dusulen') or ())
+
+
+def _kp_w_depolar(pf):
+    """W'lu hâlin (X+'W') stoğunun sayıldığı depolar — yalnız fason_w_ana profilinde (TK1 tel);
+    oto_config profili ezer. Diğer planlarda () → hesapla eski kuralla çalışır."""
+    if not pf.get('fason_w_ana'):
+        return ()
+    cfg = _oto_config().get(pf['config']) or {}
+    v = [str(x).strip().upper() for x in (cfg.get('w_depolar') or []) if str(x).strip()]
+    return tuple(v) or tuple(pf.get('w_depolar') or ())
 
 
 _KAYNAKLI_KOD = re.compile(r'W(/\d+)?$', re.I)      # 10.300.4534W · 10.300.4179W/20
@@ -16161,9 +16178,11 @@ def _kaynak_plan_olc(conn, kodlar=None, ufuk=None, pf=None):
             s['gecikmis'] = s.get('gecikmis') or 0
             s['launch_adet'], s['launch_sayisi'], s['launch_ozet'] = 0, 0, ''
             s['_opr_satirlar'] = []
+    _w_depo = _kp_w_depolar(pf)
     kp.hesapla(satirlar, agac, stok, ref_stok, sayilan=_alt_depo,
-               gosterilen=_gosterilen, iz=agac_iz, kisit_disi=_kp_kisit_disi(pf),
-               eksi_dusulen=_kp_eksi_depolar(pf))
+               gosterilen=tuple(dict.fromkeys(_gosterilen + _w_depo)), iz=agac_iz,
+               kisit_disi=_kp_kisit_disi(pf), eksi_dusulen=_kp_eksi_depolar(pf),
+               w_sayilan=_w_depo)
     # Ürünün KENDİ stoğu profilin ref_depolar'ından: kaynakta G GI = 01D + MDT
     # (ERP ekranındaki stok), montajda 01W + 01D. GEREKEN bunun üzerinden.
     for s in satirlar:
@@ -16175,6 +16194,16 @@ def _kaynak_plan_olc(conn, kodlar=None, ufuk=None, pf=None):
         # (kaynak, Excel modu) brüt olabilir — onda stok eskisi gibi düşülür.
         _dus = 0.0 if (pf.get('opr_net') and s.get('_opr_kaynakli')) else s['stok_ggi']
         s['gereken'] = max(0.0, (s.get('iht_6h') or 0) - _dus)
+        # W'LU HÂLİ STOKTA = ÜRETİLMİŞ (TK1 tel, kullanıcı 2026-12-08). Ağacında YALNIZ
+        # X+'W' olan fason X'te TK1'in tek işi W'lu kodu üretmek: W stoğu (MDT dahil)
+        # ihtiyaçtan düşülür; kalan varsa W üretilmeli → üretilebilir 0, kısıtlayan W.
+        _p = s.get('parcalar') or []
+        if _w_depo and len(_p) == 1 and _p[0].get('w_kodu') and _p[0].get('kapasite') is not None:
+            _w_adet = max(0, int(_p[0]['kapasite']))
+            _kullanilan = min(_w_adet, s['gereken'])
+            s['gereken'] = max(0.0, s['gereken'] - _w_adet)
+            s['uretilebilir'] = int(_w_adet - _kullanilan)
+            _dus += _kullanilan                    # öncelik puanı da kalan adet üzerinden
         s['kaynatilmali'] = s['gereken'] > 0
         # ÖNCELİK PUANI (2026-09-30): tarih × adet, stokla kapanmayan emirler üzerinden
         s['oncelik_puan'], _acik, s['gecikme_gun'] = kp.oncelik_puani(
@@ -16361,7 +16390,7 @@ def _kp_siralari_yenile(conn, pf=None):
     return True
 
 
-def _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi):
+def _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi, w_stokta=None):
     """TK1 TEL — FASON W KODU ANA KOD OLUR (kullanıcı 2026-12-08).
 
     "Bazı tellerin altında fason kodu olarak W'lu kod bulunuyor, sadece eksik olarak onu
@@ -16375,22 +16404,41 @@ def _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi):
         Ağaçta başka parça da varsa X kalır (TK1'de montajı var, ör. 93.00.3129).
       · W'lu kodun açık emri yoksa X eskisi gibi kalır — ihtiyaç sessizce kaybolmasın
         (2026-12-08 verisinde 12 kod; 11'inde W stoğu ihtiyacı zaten karşılıyordu).
-    Yalnız kodun KENDİSİ + 'W' sayılır: 20.TUB.448W/30 gibi başka W'lu parçalar dokunulmaz."""
+    Yalnız kodun KENDİSİ + 'W' sayılır: 20.TUB.448W/30 gibi başka W'lu parçalar dokunulmaz.
+
+    W'LU HÂLİ STOKTA → LİSTEYE GİRMEZ (kullanıcı 2026-12-08: "1. kademe alt parçası W'lu
+    hâliyse ve o da stokta varsa zaten üretilmiş oluyor, tekrar listeye getirmenin anlamı
+    yok"). W'lu kodun emri yoksa ve ağaçta yalnız o varsa, W stoğu (_kp_w_depolar: alt
+    depolar + CF + MDT; 01W kayıp depo hariç) X'in ihtiyacını karşılıyorsa X plana alınmaz
+    → w_stokta[X] = W stoğu. Karşılamıyorsa X kalır; ölçümde W stoğu ihtiyacından düşülür.
+    W'lu kodun KENDİ emri varsa o emir ERP'de stok düşülerek açılmış (opr_net) — dokunulmaz."""
     agac = kp.urun_agaci(cn, sorted(opr))
-    adaylar = {}                                   # X → (X+W, ağaçta yalnız o mu)
+    adaylar = {}                                   # X → (X+W, ağaçta yalnız o mu, birim)
     for k in sorted(opr):
         alt = agac.get(k) or []
         wk = k.upper() + 'W'
-        if any(str(a[0]).strip().upper() == wk for a in alt):
-            adaylar[k] = (wk, len(alt) == 1)
+        for a in alt:
+            if str(a[0]).strip().upper() == wk:
+                adaylar[k] = (wk, len(alt) == 1, float(a[1] or 0))
+                break
     if not adaylar:
         return
-    yeni = sorted({wk for wk, _ in adaylar.values()} - set(opr))
+    yeni = sorted({v[0] for v in adaylar.values()} - set(opr))
     if yeni:
         opr.update(kp.opr_ihtiyaclari(cn, yeni, ufuk, mrp_cfi=bool(pf.get('mrp_cfi'))))
-    for k, (wk, yalniz) in adaylar.items():
+    # Emri olmayan tek-W'lu X'ler için W stoğu
+    _w_depo, _eksi = _kp_w_depolar(pf), _kp_eksi_depolar(pf)
+    _bak = sorted({wk for k, (wk, yalniz, _b) in adaylar.items() if yalniz and wk not in opr})
+    w_stok = kp.stoklar(cn, _bak) if (_bak and _w_depo and w_stokta is not None) else {}
+    for k, (wk, yalniz, birim) in adaylar.items():
         if wk not in opr:
-            continue                               # W'nun emri yok → X eskisi gibi
+            # W'nun emri yok → X eskisi gibi; ama W stoğu ihtiyacı karşılıyorsa listeye girmez
+            if yalniz and _w_depo and w_stokta is not None and birim > 0:
+                adet = kp.eldeki_stok(w_stok.get(wk) or {}, _w_depo, _eksi)
+                if adet > 0 and adet / birim >= (opr[k].get('ihtiyac') or 0):
+                    w_stokta[k] = adet
+                    opr.pop(k, None)
+            continue
         ust_izi.setdefault(wk, []).append(k)
         if yalniz:
             indirilen[k] = wk
@@ -16431,7 +16479,7 @@ def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
         cn = kp.erp_baglan()
     except Exception as e:
         return None, f'AS400 bağlantısı kurulamadı: {e}', 424
-    indirilen, ust_izi = {}, {}
+    indirilen, ust_izi, w_stokta = {}, {}, {}
     try:
         if pf.get('ust_kod_indir'):
             # Referans listesinde OLMAYAN (eski plandan kalmış) kodların ağacına bak:
@@ -16468,7 +16516,7 @@ def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
             kodlar = sorted(_kume)
         opr = kp.opr_ihtiyaclari(cn, kodlar, ufuk, mrp_cfi=bool(pf.get('mrp_cfi')))
         if pf.get('fason_w_ana') and opr:
-            _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi)
+            _kp_fason_w_ana(kp, cn, opr, ufuk, pf, indirilen, ust_izi, w_stokta)
         # Stok burada da okunur: öncelik puanı "stokla kapanmayan adet" üzerinden
         # hesaplanıyor, stoksuz puanla kurulan sıra ilk yenilemeye kadar yanlış olurdu.
         ref_stok = kp.stoklar(cn, sorted(opr)) if opr else {}
@@ -16537,8 +16585,11 @@ def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
     if indirilen:
         print(f"[{pf['anahtar'].upper()}-PLAN] üst kod → plana giren alt kod: "
               + ', '.join(f'{u}→{a}' for u, a in sorted(indirilen.items())))
+    if w_stokta:
+        print(f"[{pf['anahtar'].upper()}-PLAN] W'lu hâli stokta, listeye alınmadı: "
+              + ', '.join(f'{u} ({a:g})' for u, a in sorted(w_stokta.items())))
     return {'satir': len(sirali), 'ufuk_gun': ufuk, 'taranan_kod': len(kodlar),
-            'indirilen': indirilen,
+            'indirilen': indirilen, 'w_stokta': w_stokta,
             'launchli': sum(1 for _, d in sirali if d['launch_adet'] > 0)}, None, 200
 
 
@@ -16569,7 +16620,9 @@ def kaynak_plan_erpden_kur(plan):
                     'mesaj': f'{sonuc["satir"]} referansın açık üretim emri var '
                              f'({sonuc["ufuk_gun"]} günlük ufuk), {sonuc["launchli"]} tanesinde '
                              f'launch alınmış. Sıralama öncelik puanına göre (tarih × adet). '
-                             f'Şimdi "Stokları Yenile" ile malzeme kontrolünü çalıştırın.'})
+                             + (f'{len(sonuc["w_stokta"])} tel W\'lu hâli stokta (üretilmiş) '
+                                f'olduğu için listeye alınmadı. ' if sonuc.get('w_stokta') else '')
+                             + 'Şimdi "Stokları Yenile" ile malzeme kontrolünü çalıştırın.'})
 
 
 @app.route('/api/kaynak_plan/oprler', methods=['GET'], defaults={'plan': 'kaynak'})
@@ -17305,10 +17358,13 @@ def kaynak_plan_bildirimler(plan):
                              'eksi_dusulen': list(_kp_eksi_depolar(pf)),
                              # İş Yönetimi'ne atama düğmesi bu planda var mı (TK1 tel'de yok)
                              'is_emri': bool(pf.get('is_emri', True)),
+                             # W'lu hâlin stoğu (yalnız TK1 tel; diğer planlarda None → kutu yok)
+                             'w_depolar': list(_kp_w_depolar(pf)) if pf.get('fason_w_ana') else None,
                              # Liste boşaltılırsa dönülecek profil değerleri (panel ipucu)
                              'varsayilan': {'ref_depolar': list(pf['ref_depolar']),
                                             'alt_depolar': list(pf['alt_depolar']),
-                                            'eksi_dusulen': list(pf.get('eksi_dusulen') or ())}}})
+                                            'eksi_dusulen': list(pf.get('eksi_dusulen') or ()),
+                                            'w_depolar': list(pf.get('w_depolar') or ())}}})
 
 
 @app.route('/api/kaynak_plan/bildirim/<int:bid>/kapat', methods=['POST'], defaults={'plan': 'kaynak'})
@@ -17427,7 +17483,9 @@ def kaynak_plan_bildirim_ayar(plan):
         k['etkin'] = bool(data.get('etkin'))
     # DEPO KURALI panelden değişir (2026-09-30): hangi depoların sayılacağı bir
     # iş kuralı, kod değişikliği gerektirmesin. Boş liste = profil varsayılanı.
-    for alan in ('ref_depolar', 'alt_depolar', 'eksi_dusulen'):
+    for alan in ('ref_depolar', 'alt_depolar', 'eksi_dusulen', 'w_depolar'):
+        if alan == 'w_depolar' and not pf.get('fason_w_ana'):
+            continue                               # W kuralı yalnız TK1 tel planında
         if alan in data:
             ham = data.get(alan) or []
             if isinstance(ham, str):

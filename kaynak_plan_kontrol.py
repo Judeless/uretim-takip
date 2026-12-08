@@ -527,7 +527,7 @@ def eldeki_stok(depolar, sayilan, eksi_dusulen):
 
 
 def hesapla(satirlar, agac, stok, ref_stok=None, sayilan=None, gosterilen=None, iz=None,
-            kisit_disi=None, eksi_dusulen=None):
+            kisit_disi=None, eksi_dusulen=None, w_sayilan=None):
     """Her plan satırına üretilebilir adet ve kısıtlayan parçayı ekler.
 
     ref_stok verilirse (kullanıcı 2026-07-31: "referans stoklarını excelden değil
@@ -542,6 +542,10 @@ def hesapla(satirlar, agac, stok, ref_stok=None, sayilan=None, gosterilen=None, 
     sayilan = tuple(sayilan or SAYILAN_DEPOLAR)
     eksi_dusulen = tuple(EKSI_DUSULEN_DEPOLAR if eksi_dusulen is None else eksi_dusulen)
     gosterilen = tuple(gosterilen or GOSTERILEN_DEPOLAR)
+    # w_sayilan (TK1 tel, kullanıcı 2026-12-08): ürünün KENDİ W'lu hâli (X → X+'W') alt
+    # parçaysa onun stoğu bu depolardan sayılır — "W'lu hâli stokta varsa zaten üretilmiş".
+    # Fasona gönderilen W'lu kod MDT'de bekler; alt parça depoları (CF2/MK/01) onu görmüyordu.
+    w_sayilan = tuple(w_sayilan or ())
     # iz: urun_agaci_hayali'nin ikinci çıktısı. 'hayali' işaretli parça (ağacı
     # olmayan ya da azami seviyede hâlâ hayali) stokta TUTULMAZ — stoğu hep 0
     # görünür. Onu kısıt saymak ürünü sonsuza dek 'malzeme yok' gösterirdi
@@ -597,7 +601,8 @@ def hesapla(satirlar, agac, stok, ref_stok=None, sayilan=None, gosterilen=None, 
             # KULLANILMIŞ, stokta bulunmamakta. Bu kod launch alınabilir gibi
             # görünmemeli." Tüketim REP/02'den düşülmüş, mal kaydı hâlâ 01D'de. Bu
             # depoların ARTI bakiyesi sayılmaz (REP artısı başka emre rezerve).
-            eldeki = eldeki_stok(depolar, sayilan, eksi_dusulen)
+            _w = bool(w_sayilan) and str(alt).strip().upper() == str(s['kaynak_kod']).strip().upper() + 'W'
+            eldeki = eldeki_stok(depolar, w_sayilan if _w else sayilan, eksi_dusulen)
             _iz = (iz.get(s['kaynak_kod']) or {}).get(alt) or {}
             _muaf = _kisit_disi_mi(alt)
             if _iz.get('hayali') or _muaf:
@@ -616,7 +621,7 @@ def hesapla(satirlar, agac, stok, ref_stok=None, sayilan=None, gosterilen=None, 
                 'kapasite': kap,
                 'depolar': {d: depolar[d] for d in gosterilen if depolar.get(d)},
                 'seviye': _iz.get('seviye', 1), 'yol': _iz.get('yol', ''),
-                'hayali': bool(_iz.get('hayali')), 'muaf': _muaf,
+                'hayali': bool(_iz.get('hayali')), 'muaf': _muaf, 'w_kodu': _w,
             })
         if not kapasiteler:
             s['durum'] = 'BIRIM YOK'

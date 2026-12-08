@@ -19433,6 +19433,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                         'Operatör uygulamasında bildirime izin vermiş kişinin adı.', 'Ad Soyad') +
                     kpListeKutu('kisit_disi_parcalar', '🚫 Stoğu kontrol edilmeyecek parçalar',
                         'Etiket, sarf vb. Ön ek için sonuna * koyun.', 'ör. 50.010.700') +
+                    (a.w_depolar ? kpListeKutu('w_depolar', '🧶 W\'lu hâlin stoğu sayılan depolar',
+                        'Telin alt parçası kendi W\'lu hâliyse (ör. 93.00.907 → 93.00.907W) bu depolardaki W stoğu üretilmiş sayılır; ihtiyacı karşılıyorsa tel listeye alınmaz. MDT = fasona gönderilmiş. 01W kayıp depo olduğu için varsayılanda yok.', 'depo kodu, ör. MDT') : '') +
                     '</div></div></div>';
                 el.innerHTML = h;
                 if (odakAlan) { var oi = document.getElementById('kp-liste-inp-' + odakAlan); if (oi) oi.focus(); }
@@ -19449,6 +19451,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             alt_depolar:  { depo: true, bosOlmaz: true },
             ref_depolar:  { depo: true, bosOlmaz: true },
             eksi_dusulen: { depo: true, bosOlmaz: true },
+            w_depolar:    { depo: true, bosOlmaz: true },
             bildirim_mail: { re: /^[^@\s]+@[^@\s]+\.[^@\s]+$/, hata: 'Geçersiz e-posta' },
             bildirim_push: { re: /^.{2,60}$/, hata: 'Geçersiz ad' },
             kisit_disi_parcalar: { re: /^[A-Za-z0-9.\/\-_ ]{3,21}\*?$/, hata: 'Geçersiz parça kodu' }
