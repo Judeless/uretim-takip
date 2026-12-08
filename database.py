@@ -1952,7 +1952,9 @@ def init_db(_ikinci_tur=False):
     # METAL ENJEKSIYON PLANI — TK2 (kullanici 2026-10-01): montajla AYNI sema,
     # ayri tablolar. Iki plan tek dongude: ileride eklenen kolon ikisine de gelsin.
     # (ix_mp_bildirim montajin eski indeks adi — degistirilirse ikinci indeks olusur)
-    for _p, _bix in (('montaj_plan', 'ix_mp_bildirim'), ('metal_plan', 'ix_metal_plan_bildirim')):
+    # TEL URETIMI — TK1 (kullanici 2026-12-08): yine ayni sema, ayri tablolar.
+    for _p, _bix in (('montaj_plan', 'ix_mp_bildirim'), ('metal_plan', 'ix_metal_plan_bildirim'),
+                     ('tk1tel_plan', 'ix_tk1tel_plan_bildirim')):
         c.execute(f'''
             CREATE TABLE IF NOT EXISTS {_p} (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2046,7 +2048,7 @@ def init_db(_ikinci_tur=False):
     # UST KOD izi (2026-10-01): plana alt kod girdiyse (kaynak: 10.300.4534 →
     # 4534W; metal: isleme kodu 10.300.1369 → dokum kodu 1369W) panel satirda
     # Forge'daki ust kodu gosterir — kullanici kodu tanisin.
-    for _tablo in ('kaynak_plan', 'montaj_plan', 'metal_plan'):
+    for _tablo in ('kaynak_plan', 'montaj_plan', 'metal_plan', 'tk1tel_plan'):
         try:
             c.execute(f"ALTER TABLE {_tablo} ADD COLUMN ust_kod TEXT DEFAULT ''")
         except Exception:
@@ -2121,7 +2123,7 @@ def init_db(_ikinci_tur=False):
             PRIMARY KEY (plan, kod)
         )
     ''')
-    for _tablo in ('kaynak_plan_parca', 'montaj_plan_parca', 'metal_plan_parca'):
+    for _tablo in ('kaynak_plan_parca', 'montaj_plan_parca', 'metal_plan_parca', 'tk1tel_plan_parca'):
         for _kol, _tip in (('seviye', 'INTEGER DEFAULT 1'), ('yol', "TEXT DEFAULT ''"),
                            ('hayali', 'INTEGER DEFAULT 0'),
                            # kisit disi parca (etiket/sarf): stogu kontrol edilmez

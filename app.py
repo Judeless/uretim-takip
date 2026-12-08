@@ -220,6 +220,8 @@ PANEL_SAYFALAR = [
     'as400-teyit', 'kaynak-plan', 'montaj-plan',
     # 2026-10-01: metal enjeksiyon planı — yeni sayfa, mevcut kullanıcılarda yok
     'metal-plan',
+    # 2026-12-08: TK1 tel üretimi eksik kontrolü — yeni sayfa, mevcut kullanıcılarda yok
+    'tk1tel-plan',
     # 2026-08-21: operatör performansı KİŞİ SIRALAR — yeni sayfa olarak eklendi,
     # mevcut kullanıcıların izin listesinde YOK (yalnız admin görür, yönetici
     # tek tek yetki verir). 'analiz' de aynı gerekçeyle ayrı.
@@ -261,7 +263,7 @@ PANEL_SAYFALAR = [
 # kutucukları + yöneticinin izinleri) hiç girmez; panel menüsü de gizler.
 _SAYFA_MODUL = {
     'as400-teyit': 'as400', 'kaynak-plan': 'planlar', 'montaj-plan': 'planlar',
-    'metal-plan': 'planlar', 'kapasite': 'kapasite', 'bolum-kapasite': 'kapasite', 'ariza-onay': 'bakim',
+    'metal-plan': 'planlar', 'tk1tel-plan': 'planlar', 'kapasite': 'kapasite', 'bolum-kapasite': 'kapasite', 'ariza-onay': 'bakim',
     'satis-plani': 'as400', 'tel-plani': 'planlar', 'aylik-uretim': 'as400',
     'proje-takip': 'proje', 'proje-yonetim': 'proje', 'saha-cihazlari': 'sayac',
     'sinyal-analizi': 'sayac', 'andon-ayarlari': 'andon', 'is-yonetimi': 'is_yonetimi',
@@ -2330,6 +2332,7 @@ def istemci_hata_listesi():
 _MODUL_YOLLARI = (
     ('/api/as400/', 'as400'), ('/api/kaynak_eoq', 'as400'), ('/kaynak_eoq', 'as400'),
     ('/api/kaynak_plan', 'planlar'), ('/api/montaj_plan', 'planlar'), ('/api/metal_plan', 'planlar'),
+    ('/api/tk1tel_plan', 'planlar'),
     ('/api/tel_plani', 'planlar'), ('/api/aylik_uretim', 'as400'),
     ('/api/kapasite', 'kapasite'), ('/api/bolum_kapasite', 'kapasite'), ('/api/proje', 'proje'),
     ('/api/bakim', 'bakim'), ('/api/ariza', 'bakim'), ('/api/otonom', 'bakim'),
@@ -15637,7 +15640,47 @@ KP_PROFILLER = {
         # Makine atama panosu + plan çıktısı (kullanıcı 2026-10-01)
         'makineler': ('300T', '400T', '550T'),
     },
+    # TEL ÜRETİMİ — TK1 (kullanıcı 2026-12-08: "TK1 tel üretimi için de eksik kontrolü
+    # modülü oluşturalım. Kontrol edeceğim alt parça depoları CF2, MK ve 01 olsun;
+    # modül ekranında depoları ekleyip çıkarabilelim; gün içi kontrol maillerini
+    # istenen kişilere gönderip ekleyip çıkarabilelim"). AYNI motor.
+    # Kod kümesi Forge referans listesi bölüm=tel, TK1 — ama oradaki adlar PROSES
+    # ADIMLI ('93.TK.1643 KAPAMA', '93.tk.1421 SON MONTAJ', '1068 SON MONTAJ'):
+    # kod_normalize ilk kelimeyi büyük harfe çevirip ERP kodu biçimine uyanları alır
+    # (2026-12-08 laptop kopyası: 4.272 kayıt → 1.624 kod; 93.TK 997, 93.00 471, 93.01 78).
+    'tk1tel': {
+        'anahtar': 'tk1tel', 'ad': 'Tel üretim planı (TK1)', 'kod_baslik': 'Tel kodu',
+        'tablo': 'tk1tel_plan', 'parca': 'tk1tel_plan_parca', 'bildirim': 'tk1tel_plan_bildirim',
+        'bolum': 'tel', 'lokasyon': 'TK1', 'eski_kodlar': False,
+        'config': 'tk1tel_plan', 'izin': 'tk1tel-plan',
+        'kod_normalize': True,
+        # Mamul stoğu: TK1'in CF deposu + 01. opr_net açık olduğundan GEREKEN'i
+        # etkilemez, yalnız stok sütununda görünür. Panelden değişir.
+        'ref_depolar': ('CF', '01'),
+        # Kullanıcı: "kontrol edeceğim alt parça depoları CF2, MK ve 01". Sayım kuralı
+        # diğer planlarla aynı (kp.eldeki_stok): CF2 ayrı sayılır; MK + 01 birlikte
+        # netleşir, REP/02 eksisi düşülür — 02→01 TA transferinin 01'deki hayali
+        # stoğu 02 eksisiyle sıfırlanır.
+        'alt_depolar': ('CF2', 'MK', '01'),
+        'gosterilen': ('CF2', 'MK', '01', 'CF', '01D', 'REP', '02', '01W', 'MK2', 'MT2', 'MDT'),
+        'eksi_dusulen': ('REP', '02'), 'ust_kod_indir': False,
+        'hayali_seviye': 3, 'excel_yukleme': False,
+        'kontrol_disi_onek': (), 'haric_onek': (), 'kisit_disi_parcalar': (),
+        'opr_net': True, 'mrp_cfi': True,
+        # İş Yönetimi TK1 tel'de yok (IS_TAKIBI_BOLUMLERI) → 'iş emrine ekle' düğmesi yok
+        'is_emri': False,
+    },
 }
+
+# TK1 tel referans adı → ERP kodu ('93.tk.1421 SON MONTAJ' → '93.TK.1421'; '93..01.1308/2'
+# yazım hatası tek noktaya iner). Biçime uymayan ('1068 SON MONTAJ', '029 HAZIRLIK') atlanır.
+_KP_KOD_BICIM = re.compile(r'^\d{2}\.[A-Z0-9]+\.[A-Z0-9][A-Z0-9./\-]*$')
+
+
+def _kp_kod_normalize(ad):
+    ilk = (str(ad or '').strip().split() or [''])[0].upper()
+    ilk = re.sub(r'\.{2,}', '.', ilk)
+    return ilk if _KP_KOD_BICIM.match(ilk) and len(ilk) <= 21 else ''
 
 
 def _kp_profil(plan=None):
@@ -15695,7 +15738,7 @@ def _kp_yetki(fn):
 # Kod yaz → ürün kartı, depo stokları, açık emirler, ürün ağacı + alt parça kısıtı.
 # Canlı ERP okuması (kod_sorgu.py); öneri listesi yerel kapasite_urun'dan. Kendi izni
 # 'kod-sorgu'; AS400 verisiyle zaten çalışan plan/teyit izinlerine de açık.
-_KOD_SORGU_IZIN = ('kod-sorgu', 'kaynak-plan', 'montaj-plan', 'metal-plan', 'as400-teyit')
+_KOD_SORGU_IZIN = ('kod-sorgu', 'kaynak-plan', 'montaj-plan', 'metal-plan', 'tk1tel-plan', 'as400-teyit')
 
 
 def _kod_sorgu_yetki(fn):
@@ -15766,7 +15809,7 @@ def kod_sorgu_api():
 # Satıştan gelen acil liste (mail tablosu / Excel) → her ürünün eksikleri SATIN ALMA ve
 # ÜRETİM olarak; üretim eksiği olan P parçanın da alt eksiklerine inilir. Motor:
 # eksik_analizi.py (ERP'yi yalnız OKUR). Kendi izni + AS400 verisiyle çalışan plan izinleri.
-_EKSIK_IZIN = ('eksik-analizi', 'kod-sorgu', 'kaynak-plan', 'montaj-plan', 'metal-plan', 'as400-teyit')
+_EKSIK_IZIN = ('eksik-analizi', 'kod-sorgu', 'kaynak-plan', 'montaj-plan', 'metal-plan', 'tk1tel-plan', 'as400-teyit')
 # TK1 alt parça depoları (TK2 = montaj planının alt depoları). Kullanıcı teyidi bekliyor —
 # oto_config 'eksik_analizi' → {'tk1_depolar': [...], 'tk1_eksi_dusulen': [...]} ile değişir.
 _EKSIK_TK1_DEPOLAR = ('01', '02', 'CF')
@@ -15969,6 +16012,7 @@ def _kp_sirala(satirlar, alan='sira', yon=1):
 @app.route('/api/kaynak_plan', methods=['GET'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan', methods=['GET'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan', methods=['GET'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan', methods=['GET'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_liste(plan):
     """Plan satırları + son ölçüm + önceki ölçüme göre değişim."""
@@ -16016,6 +16060,7 @@ def kaynak_plan_liste(plan):
 @app.route('/api/kaynak_plan/parcalar', methods=['GET'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/parcalar', methods=['GET'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/parcalar', methods=['GET'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/parcalar', methods=['GET'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_parcalar(plan):
     """Tek kodun alt parça kırılımı (satır genişletildiğinde)."""
@@ -16035,6 +16080,7 @@ def kaynak_plan_parcalar(plan):
 @app.route('/api/kaynak_plan/<int:pid>/not', methods=['PATCH'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/<int:pid>/not', methods=['PATCH'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/<int:pid>/not', methods=['PATCH'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/<int:pid>/not', methods=['PATCH'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_not(pid, plan):
     """Referans notu — hafta boyunca takip için. Yenilemede KORUNUR."""
@@ -16329,6 +16375,9 @@ def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
         _sql += " AND COALESCE(lokasyon,'TK2')=?"
         _par.append(pf['lokasyon'])
     kodlar = {r['referans_kodu'].strip() for r in conn.execute(_sql, _par).fetchall()}
+    if pf.get('kod_normalize'):
+        # TK1 tel: Forge adı proses adımlı — ERP koduna indir (bkz. KP_PROFILLER['tk1tel'])
+        kodlar = {_kp_kod_normalize(k) for k in kodlar} - {''}
     _ref_kodlar = set(kodlar)
     if pf['eski_kodlar']:
         # Kaynakta planlamanın Excel'inden gelmiş kodlar listede kalır.
@@ -16455,6 +16504,7 @@ def _kaynak_plan_erpden_kur(conn, ufuk=None, pf=None):
 @app.route('/api/kaynak_plan/erpden_kur', methods=['POST'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/erpden_kur', methods=['POST'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/erpden_kur', methods=['POST'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/erpden_kur', methods=['POST'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_erpden_kur(plan):
     """Listeyi TAMAMEN ERP'den kurar — plan dosyasına gerek yok (2026-07-31).
@@ -16484,6 +16534,7 @@ def kaynak_plan_erpden_kur(plan):
 @app.route('/api/kaynak_plan/oprler', methods=['GET'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/oprler', methods=['GET'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/oprler', methods=['GET'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/oprler', methods=['GET'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_oprler(plan):
     """Tek kodun açık üretim emirleri (satır genişletildiğinde gösterilir)."""
@@ -16509,6 +16560,7 @@ def kaynak_plan_oprler(plan):
 @app.route('/api/kaynak_plan/yenile', methods=['POST'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/yenile', methods=['POST'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/yenile', methods=['POST'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/yenile', methods=['POST'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_yenile(plan):
     """ERP'den ağaç + stokları tazeler. Notlar ve plan satırları korunur."""
@@ -16576,6 +16628,7 @@ def _kp_excel(satirlar, sayfa_adi='Kaynak Planı', kod_baslik='Kaynak kodu'):
 @app.route('/api/kaynak_plan/excel', methods=['GET'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/excel', methods=['GET'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/excel', methods=['GET'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/excel', methods=['GET'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_excel(plan):
     """Ekrandaki listeyi (aynı süzgeç + aynı sıra) Excel olarak indirir.
@@ -16836,6 +16889,11 @@ def metal_plan_oto_job():
     _kp_oto_job('metal')
 
 
+def tk1tel_plan_oto_job():
+    """07:20 ve 13:20 — TK1 tel üretimi eksik kontrolü (TK2 tel planından 5 dk sonra)."""
+    _kp_oto_job('tk1tel')
+
+
 def tel_plani_oto_job():
     """07:15 ve 13:15 — TK2 mekanizma telleri planı (metal turundan 5 dk sonra).
     Saatler oto_config.tel_plani.saatler (restart ister); etkin=false kapatır."""
@@ -16997,6 +17055,7 @@ def _kp_notlar(conn, pf):
 @app.route('/api/kaynak_plan/notlar', methods=['GET'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/notlar', methods=['GET'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/notlar', methods=['GET'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/notlar', methods=['GET'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_notlar(plan):
     """Plan sayfasının 'Öne çıkanlar' kartı: kilitleyen parçalar + otomatik notlar."""
@@ -17160,6 +17219,7 @@ def kaynak_plan_pano(plan):
 @app.route('/api/kaynak_plan/oto_calistir', methods=['POST'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/oto_calistir', methods=['POST'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/oto_calistir', methods=['POST'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/oto_calistir', methods=['POST'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_oto_calistir(plan):
     """Otomatik turu ŞİMDİ çalıştırır (kur + ölç + olaylar). Body: {bildir: true}
@@ -17176,6 +17236,7 @@ def kaynak_plan_oto_calistir(plan):
 @app.route('/api/kaynak_plan/bildirimler', methods=['GET'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/bildirimler', methods=['GET'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/bildirimler', methods=['GET'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/bildirimler', methods=['GET'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_bildirimler(plan):
     """Emir açılacaklar (açık olaylar) + son kapananlar + bildirim ayarı."""
@@ -17200,12 +17261,19 @@ def kaynak_plan_bildirimler(plan):
                              'bildirim_mail': cfg.get('bildirim_mail') or [],
                              'ref_depolar': list(_rd), 'alt_depolar': list(_ad),
                              'kisit_disi_parcalar': list(_kp_kisit_disi(pf)),
-                             'eksi_dusulen': list(_kp_eksi_depolar(pf))}})
+                             'eksi_dusulen': list(_kp_eksi_depolar(pf)),
+                             # İş Yönetimi'ne atama düğmesi bu planda var mı (TK1 tel'de yok)
+                             'is_emri': bool(pf.get('is_emri', True)),
+                             # Liste boşaltılırsa dönülecek profil değerleri (panel ipucu)
+                             'varsayilan': {'ref_depolar': list(pf['ref_depolar']),
+                                            'alt_depolar': list(pf['alt_depolar']),
+                                            'eksi_dusulen': list(pf.get('eksi_dusulen') or ())}}})
 
 
 @app.route('/api/kaynak_plan/bildirim/<int:bid>/kapat', methods=['POST'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/bildirim/<int:bid>/kapat', methods=['POST'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/bildirim/<int:bid>/kapat', methods=['POST'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/bildirim/<int:bid>/kapat', methods=['POST'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_bildirim_kapat(bid, plan):
     """'Emir açtım' — olayı elle kapatır."""
@@ -17256,11 +17324,14 @@ def _kp_is_emirleri(conn, pf, kodlar):
 @app.route('/api/kaynak_plan/bildirim/<int:bid>/is_emri', methods=['POST'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/bildirim/<int:bid>/is_emri', methods=['POST'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/bildirim/<int:bid>/is_emri', methods=['POST'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/bildirim/<int:bid>/is_emri', methods=['POST'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_bildirim_is_emri(bid, plan):
     """Bildirimdeki kodu İş Yönetimi'ne 'launch alınacak' olarak atar. Body {adet}.
     İş emri açmak İş Yönetimi yetkisi ister (plan sayfası yetkisi yetmez)."""
     pf = _kp_profil(plan)
+    if not pf.get('is_emri', True):
+        return jsonify({'hata': f"{pf['ad']} için İş Yönetimi ataması yok"}), 400
     ku = g.panel_ku
     if not ku['admin'] and 'is-yonetimi' not in ku['izinler']:
         return jsonify({'hata': 'İş emri eklemek için İş Yönetimi yetkisi gerekli'}), 403
@@ -17302,6 +17373,7 @@ def kaynak_plan_bildirim_is_emri(bid, plan):
 @app.route('/api/kaynak_plan/bildirim_ayar', methods=['POST'], defaults={'plan': 'kaynak'})
 @app.route('/api/montaj_plan/bildirim_ayar', methods=['POST'], defaults={'plan': 'montaj'})
 @app.route('/api/metal_plan/bildirim_ayar', methods=['POST'], defaults={'plan': 'metal'})
+@app.route('/api/tk1tel_plan/bildirim_ayar', methods=['POST'], defaults={'plan': 'tk1tel'})
 @_kp_yetki
 def kaynak_plan_bildirim_ayar(plan):
     """Otomatik yenileme + alıcılar. Body: {etkin?, bildirim_push?: [ad], bildirim_mail?: [adres]}
@@ -17705,6 +17777,12 @@ _OTO_VARSAYILAN = {
     # METAL ENJEKSİYON PLANI — TK2 (kullanıcı 2026-10-01): aynı motor. Boş liste =
     # KP_PROFILLER['metal'] varsayılanı; panelden girilirse onu ezer.
     'metal_plan':     {'etkin': True, 'saatler': ['07:10', '13:10'], 'ufuk_gun': 42,
+                       'bildirim_push': [], 'bildirim_mail': [],
+                       'ref_depolar': [], 'alt_depolar': [], 'kisit_disi_parcalar': [],
+                       'eksi_dusulen': []},
+    # TEL ÜRETİMİ — TK1 (kullanıcı 2026-12-08): aynı motor. Boş liste =
+    # KP_PROFILLER['tk1tel'] varsayılanı (alt parça CF2 + MK + 01); panelden girilirse ezer.
+    'tk1tel_plan':    {'etkin': True, 'saatler': ['07:20', '13:20'], 'ufuk_gun': 42,
                        'bildirim_push': [], 'bildirim_mail': [],
                        'ref_depolar': [], 'alt_depolar': [], 'kisit_disi_parcalar': [],
                        'eksi_dusulen': []},
@@ -21833,6 +21911,13 @@ if __name__ == '__main__':
                     _ek.append((_kh, _km, tel_plani_oto_job, f'Tel Planı Yenile ({_ks})'))
                 except (TypeError, ValueError):
                     print(f'[SCHED] tel_plani saati okunamadı: {_ks!r}')
+            # TK1 tel üretimi eksik kontrolü (2026-12-08) — TK2 tel planından 5 dk sonra
+            for _ks in ((_ocfg.get('tk1tel_plan') or {}).get('saatler') or ['07:20', '13:20']):
+                try:
+                    _kh, _km = (int(x) for x in str(_ks).split(':'))
+                    _ek.append((_kh, _km, tk1tel_plan_oto_job, f'TK1 Tel Planı Yenile ({_ks})'))
+                except (TypeError, ValueError):
+                    print(f'[SCHED] tk1tel_plan saati okunamadı: {_ks!r}')
             # AGENT NÖBETİ: agent/gözcü düşerse mail (bkz. agent_nobet_job).
             try:
                 _nbd = max(1, int((_ocfg.get('agent_nobeti') or {}).get('kontrol_dk') or 10))

@@ -6163,6 +6163,10 @@ window.__I18N_SOZLUK__ = {
                 <!-- METAL ENJEKSİYON PLANI (TK2, 2026-10-01): yine aynı sayfa + aynı motor -->
                 <a class="nav-item" data-sayfa="metal-plan" onclick="sayfaAc('metal-plan')">
                     <span class="nav-icon">🏭</span> Metal Planı</a>
+                <!-- TK1 TEL ÜRETİM PLANI (2026-12-08): tel üretimi eksik kontrolü — aynı sayfa + aynı motor;
+                     alt parça depoları (vars. CF2, MK, 01) sayfanın ayarlarından eklenir/çıkarılır -->
+                <a class="nav-item" data-sayfa="tk1tel-plan" onclick="sayfaAc('tk1tel-plan')">
+                    <span class="nav-icon">🧶</span> Tel Üretim Planı (TK1)</a>
                 <!-- TEL PLANI (2026-10-09): TK2 mekanizma telleri — fasondan tel talebi -->
                 <a class="nav-item" data-sayfa="tel-plani" onclick="sayfaAc('tel-plani')">
                     <span class="nav-icon">🧵</span> Tel Planı</a>
@@ -10388,6 +10392,7 @@ window.__I18N_SOZLUK__ = {
                         : (sayfa === 'kaynak-plan') ? 'page-kaynak-plan'
                         : (sayfa === 'montaj-plan') ? 'page-kaynak-plan'
                         : (sayfa === 'metal-plan') ? 'page-kaynak-plan'
+                        : (sayfa === 'tk1tel-plan') ? 'page-kaynak-plan'
                         : (sayfa === 'as400-transfer') ? 'page-as400-transfer'
                         : (sayfa === 'as400-planlama') ? 'page-as400-planlama'
                         : (sayfa === 'kullanicilar') ? 'page-kullanicilar'
@@ -10469,8 +10474,9 @@ window.__I18N_SOZLUK__ = {
             if (sayfa === 'operator-performans') initOperatorPerformans();
             if (sayfa === 'analiz') initAnaliz();
             if (sayfa === 'as400-teyit') initAS400Teyit();
-            if (sayfa === 'kaynak-plan' || sayfa === 'montaj-plan' || sayfa === 'metal-plan') {
-                kpPlanKur(sayfa === 'montaj-plan' ? 'montaj' : sayfa === 'metal-plan' ? 'metal' : 'kaynak');
+            if (sayfa === 'kaynak-plan' || sayfa === 'montaj-plan' || sayfa === 'metal-plan' || sayfa === 'tk1tel-plan') {
+                kpPlanKur(sayfa === 'montaj-plan' ? 'montaj' : sayfa === 'metal-plan' ? 'metal'
+                    : sayfa === 'tk1tel-plan' ? 'tk1tel' : 'kaynak');
                 kpYukle();
             }
             if (sayfa === 'proje-takip') projeSekmeAcildi();
@@ -10561,6 +10567,11 @@ window.__I18N_SOZLUK__ = {
                 bc.innerHTML = 'AS400 ▸ <b>Kod Sorgu</b>';
             } else if (aktifSayfa === 'eksik-analizi') {
                 bc.innerHTML = 'AS400 ▸ <b>Eksik Analizi</b>';
+            } else if (aktifSayfa === 'kaynak-plan' || aktifSayfa === 'montaj-plan' ||
+                       aktifSayfa === 'metal-plan' || aktifSayfa === 'tk1tel-plan') {
+                // 2026-12-08: plan sayfaları üst barda ham kimlikle ('tk1tel-plan') görünüyordu
+                bc.innerHTML = 'AS400 ▸ <b>' + ({ 'kaynak-plan': 'Kaynak Planı', 'montaj-plan': 'Montaj Planı',
+                    'metal-plan': 'Metal Planı', 'tk1tel-plan': 'Tel Üretim Planı (TK1)' })[aktifSayfa] + '</b>';
             {% if erisim_log_gorur %}
             } else if (aktifSayfa === 'erisim-log') {
                 bc.innerHTML = 'Sistem ▸ <b>Erişim Kaydı</b>';
@@ -18859,6 +18870,8 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             montaj: { baslik: '🔩 Montaj Planı (TK2) — üretilebilirlik takibi',
                       fiil: 'Üretilmeli', aksiyon: 'Üretilmesi gerekenler' },
             metal:  { baslik: '🏭 Metal Enjeksiyon Planı (TK2) — üretilebilirlik takibi',
+                      fiil: 'Üretilmeli', aksiyon: 'Üretilmesi gerekenler' },
+            tk1tel: { baslik: '🧶 Tel Üretim Planı (TK1) — eksik kontrolü',
                       fiil: 'Üretilmeli', aksiyon: 'Üretilmesi gerekenler' }
         };
 
@@ -19357,7 +19370,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
         // bekler. Push/mail kaçsa da liste kaybolmaz; ERP'de launch görülünce satır
         // kendiliğinden kapanır, "Emir açtım" ile elle de kapatılır.
         var _kpAyarAcik = false;
-        function kpBildirimYukle() {
+        function kpBildirimYukle(odakAlan) {
             var el = document.getElementById('kp-bildirim'); if (!el) return;
             fetch(kpApi() + '/bildirimler').then(function (r) { return r.json(); }).then(function (d) {
                 if (d.hata) { el.innerHTML = ''; return; }
@@ -19369,15 +19382,17 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                         (a.etkin ? esc((a.saatler || []).join(' · ')) : 'KAPALI') +
                         ' · push ' + (a.bildirim_push || []).length + ' kişi · mail ' + (a.bildirim_mail || []).length + ' adres</span>' +
                     '<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">' +
-                    '<button class="btn" id="kp-oto-btn" onclick="kpOtoCalistir()" title="AS400 kur + stokları yenile + artışları duyur — 07:00/13:00 koşusunun aynısı">▶ Şimdi çalıştır</button>' +
-                    '<button class="btn" onclick="kpAyarAc()">⚙ Bildirim ayarı</button></span></div>';
+                    '<button class="btn" id="kp-oto-btn" onclick="kpOtoCalistir()" title="AS400 kur + stokları yenile + artışları duyur — ' +
+                        esc((a.saatler || []).join(' / ')) + ' koşusunun aynısı">▶ Şimdi çalıştır</button>' +
+                    '<button class="btn" onclick="kpAyarAc()">⚙ Depolar ve bildirim</button></span></div>';
+                var ieVar = a.is_emri !== false;   // TK1 tel planında İş Yönetimi ataması yok
                 if (acik.length) {
                     // Uzun listede asıl plan tablosunu aşağı itmesin: kart kendi içinde kayar.
                     h += '<div class="table-wrap" style="margin-top:10px;max-height:280px;overflow:auto"><table class="admin-table" style="margin:0"><thead><tr>' +
-                        '<th>Kaynak Kodu</th><th style="text-align:right">Üretilebilir</th><th style="text-align:right">Artış</th>' +
+                        '<th>' + esc((_kpVeri.plan && _kpVeri.plan.kod_baslik) || 'Kaynak Kodu') + '</th><th style="text-align:right">Üretilebilir</th><th style="text-align:right">Artış</th>' +
                         '<th style="text-align:right">Emir açılacak</th><th style="text-align:right">Launch alınan</th>' +
                         '<th>En Eski OPR</th><th>Oluştu</th><th>Duyuruldu</th>' +
-                        '<th style="text-align:right" title="Kodu İş Yönetimi\'ne launch alınacak olarak, yazdığınız adetle ekler">İş emri</th>' +
+                        (ieVar ? '<th style="text-align:right" title="Kodu İş Yönetimi\'ne launch alınacak olarak, yazdığınız adetle ekler">İş emri</th>' : '') +
                         '<th></th></tr></thead><tbody>';
                     acik.forEach(function (o) {
                         h += '<tr><td style="font-weight:800">' + esc(o.kaynak_kod) + '</td>' +
@@ -19390,7 +19405,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                             '<td style="font-size:.76rem;color:var(--muted)" title="' + esc(o.guncelleme_ts ? 'son ölçüm ' + o.guncelleme_ts : '') + '">' + esc((o.olusturma_ts || '').slice(5)) + '</td>' +
                             '<td style="font-size:.76rem;color:' + (o.bildirildi_ts ? 'var(--muted)' : 'var(--warn)') + '">' +
                                 (o.bildirildi_ts ? esc(o.bildirildi_ts.slice(5)) : 'bekliyor') + '</td>' +
-                            '<td style="text-align:right;white-space:nowrap">' + kpIsEmriHucre(o) + '</td>' +
+                            (ieVar ? '<td style="text-align:right;white-space:nowrap">' + kpIsEmriHucre(o) + '</td>' : '') +
                             '<td style="text-align:right"><button class="btn" style="padding:4px 10px;font-size:.76rem;white-space:nowrap" ' +
                                 'onclick="kpBildirimKapat(' + o.id + ')">✓ Emir açtım</button></td></tr>';
                     });
@@ -19398,45 +19413,113 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                 } else {
                     h += '<div style="font-size:.8rem;color:var(--muted);margin-top:6px">Bekleyen yok. Üretilebilir adedi artan ve emir açılması gereken referans olduğunda burada görünür.</div>';
                 }
+                // AYARLAR (2026-12-08, TK1 tel ile): depolar ve alıcılar ekle/çıkar çipleriyle;
+                // her ekleme/çıkarma o listeyi HEMEN kaydeder — ayrı 'Kaydet' yok.
+                _kpAyar = a;
                 h += '<div id="kp-ayar" style="display:' + (_kpAyarAcik ? 'block' : 'none') + ';margin-top:12px;padding-top:12px;border-top:1px dashed var(--card-border)">' +
-                    '<label style="display:flex;align-items:center;gap:8px;font-size:.84rem;margin-bottom:8px">' +
-                        '<input type="checkbox" id="kp-ayar-etkin"' + (a.etkin ? ' checked' : '') + '> <span>Otomatik yenileme açık (' + esc((a.saatler || []).join(' ve ')) + ')</span></label>' +
-                    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:4px">Push alacaklar — operatör uygulamasında bildirime izin vermiş kişinin ADI, virgülle ayırın</div>' +
-                    '<input type="text" id="kp-ayar-push" class="as4g-inp" style="width:100%;margin-bottom:8px" value="' + esc((a.bildirim_push || []).join(', ')) + '" placeholder="Emre Dogutekin">' +
-                    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:4px">Mail alacaklar — adresleri virgülle ayırın (liste Excel olarak eklenir)</div>' +
-                    '<input type="text" id="kp-ayar-mail" class="as4g-inp" style="width:100%;margin-bottom:8px" value="' + esc((a.bildirim_mail || []).join(', ')) + '" placeholder="ad.soyad@cofletk.com.tr">' +
-                    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:4px">Ürünün kendi stoğu hangi depolardan sayılsın (GEREKEN = ihtiyaç − bu stok)</div>' +
-                    '<input type="text" id="kp-ayar-refdepo" class="as4g-inp" style="width:100%;margin-bottom:8px" value="' + esc((a.ref_depolar || []).join(', ')) + '">' +
-                    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:4px">Alt parça stoğu hangi depolardan sayılsın (ÜRETİLEBİLİR adet bundan) — değişiklik bir sonraki yenilemede geçerli</div>' +
-                    '<input type="text" id="kp-ayar-altdepo" class="as4g-inp" style="width:100%;margin-bottom:8px" value="' + esc((a.alt_depolar || []).join(', ')) + '">' +
-                    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:4px">Eksi bakiyesi serbest stoktan DÜŞÜLECEK depolar (mal 01D kaydında ama bu depodan tüketilmiş)</div>' +
-                    '<input type="text" id="kp-ayar-eksidepo" class="as4g-inp" style="width:100%;margin-bottom:8px" value="' + esc((a.eksi_dusulen || []).join(', ')) + '">' +
-                    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:4px">Stoğu kontrol EDİLMEYECEK alt parçalar (etiket, sarf) — kodları virgülle ayırın; ön ek için sonuna * koyun</div>' +
-                    '<input type="text" id="kp-ayar-kisitdisi" class="as4g-inp" style="width:100%;margin-bottom:8px" value="' + esc((a.kisit_disi_parcalar || []).join(', ')) + '" placeholder="50.010.700">' +
-                    '<button class="btn btn-primary" onclick="kpAyarKaydet()">Kaydet</button></div></div>';
+                    '<label style="display:flex;align-items:center;gap:8px;font-size:.84rem;margin-bottom:10px">' +
+                        '<input type="checkbox" id="kp-ayar-etkin"' + (a.etkin ? ' checked' : '') + ' onchange="kpAyarEtkin(this)"> ' +
+                        '<span>Otomatik yenileme açık (' + esc((a.saatler || []).join(' ve ')) + ')</span></label>' +
+                    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">' +
+                    kpListeKutu('alt_depolar', '📦 Alt parça depoları',
+                        'Üretilebilir adet bu depolardaki alt parça stoğundan hesaplanır. Değişiklik bir sonraki yenilemede geçerli.', 'depo kodu, ör. CF2') +
+                    kpListeKutu('bildirim_mail', '✉ Gün içi kontrol maili alacaklar',
+                        'Otomatik koşuda emir açılacak yeni referans çıkarsa liste Excel ekiyle bu adreslere gider.', 'ad.soyad@cofletk.com.tr') +
+                    kpListeKutu('ref_depolar', '🏷 Ürünün kendi stoğu sayılan depolar',
+                        'Ürünün kendi stoğu bu depolardan sayılır.', 'depo kodu') +
+                    kpListeKutu('eksi_dusulen', '➖ Eksi bakiyesi düşülen depolar',
+                        'Bu depolardaki eksi bakiye serbest stoktan düşülür.', 'depo kodu') +
+                    kpListeKutu('bildirim_push', '🔔 Push alacaklar',
+                        'Operatör uygulamasında bildirime izin vermiş kişinin adı.', 'Ad Soyad') +
+                    kpListeKutu('kisit_disi_parcalar', '🚫 Stoğu kontrol edilmeyecek parçalar',
+                        'Etiket, sarf vb. Ön ek için sonuna * koyun.', 'ör. 50.010.700') +
+                    '</div></div></div>';
                 el.innerHTML = h;
+                if (odakAlan) { var oi = document.getElementById('kp-liste-inp-' + odakAlan); if (oi) oi.focus(); }
             }).catch(function () {});
         }
         function kpAyarAc() {
             _kpAyarAcik = !_kpAyarAcik;
             var e = document.getElementById('kp-ayar'); if (e) e.style.display = _kpAyarAcik ? 'block' : 'none';
         }
-        function kpAyarKaydet() {
-            var govde = {
-                etkin: !!(document.getElementById('kp-ayar-etkin') || {}).checked,
-                bildirim_push: (document.getElementById('kp-ayar-push') || {}).value || '',
-                bildirim_mail: (document.getElementById('kp-ayar-mail') || {}).value || '',
-                ref_depolar: (document.getElementById('kp-ayar-refdepo') || {}).value || '',
-                alt_depolar: (document.getElementById('kp-ayar-altdepo') || {}).value || '',
-                eksi_dusulen: (document.getElementById('kp-ayar-eksidepo') || {}).value || '',
-                kisit_disi_parcalar: (document.getElementById('kp-ayar-kisitdisi') || {}).value || ''
-            };
+        // ── Ekle/çıkar listeleri (kullanıcı 2026-12-08: "dahil olacak depoları ekleme ve
+        //    çıkartma yapabilelim … mail alıcılarını ekleme çıkartma") ──
+        var _kpAyar = {};
+        var KP_LISTE_KURAL = {
+            alt_depolar:  { depo: true, bosOlmaz: true },
+            ref_depolar:  { depo: true, bosOlmaz: true },
+            eksi_dusulen: { depo: true, bosOlmaz: true },
+            bildirim_mail: { re: /^[^@\s]+@[^@\s]+\.[^@\s]+$/, hata: 'Geçersiz e-posta' },
+            bildirim_push: { re: /^.{2,60}$/, hata: 'Geçersiz ad' },
+            kisit_disi_parcalar: { re: /^[A-Za-z0-9.\/\-_ ]{3,21}\*?$/, hata: 'Geçersiz parça kodu' }
+        };
+        function kpListeKutu(alan, baslik, aciklama, ipucu) {
+            var liste = _kpAyar[alan] || [];
+            var kural = KP_LISTE_KURAL[alan] || {};
+            var vars = (_kpAyar.varsayilan || {})[alan];
+            var cipler = liste.length ? liste.map(function (v, i) {
+                return '<span style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--card-border);' +
+                    'background:var(--surface-2);border-radius:999px;padding:3px 6px 3px 11px;font-size:.8rem;font-weight:700">' +
+                    esc(v) + '<button type="button" onclick="kpListeCikar(\'' + alan + '\',' + i + ')" title="Listeden çıkar" ' +
+                    'style="border:none;background:transparent;color:var(--danger);cursor:pointer;font-size:.9rem;line-height:1;padding:0 3px">✕</button></span>';
+            }).join('') : '<span style="font-size:.78rem;color:var(--muted)">— boş —</span>';
+            return '<div style="border:1px solid var(--card-border);border-radius:10px;padding:10px 12px">' +
+                '<div style="font-size:.84rem;font-weight:800;margin-bottom:2px">' + baslik + '</div>' +
+                '<div style="font-size:.74rem;color:var(--muted);margin-bottom:8px">' + esc(aciklama) +
+                    (kural.bosOlmaz && vars && vars.length ? ' Varsayılan: ' + esc(vars.join(', ')) + '.' : '') + '</div>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' + cipler + '</div>' +
+                '<div style="display:flex;gap:6px">' +
+                    '<input type="text" id="kp-liste-inp-' + alan + '" class="as4g-inp" style="flex:1;min-width:0" placeholder="' + esc(ipucu) + '" ' +
+                        'onkeydown="if(event.key===\'Enter\'){event.preventDefault();kpListeEkle(\'' + alan + '\')}">' +
+                    '<button type="button" class="btn" onclick="kpListeEkle(\'' + alan + '\')">+ Ekle</button></div></div>';
+        }
+        function kpListeEkle(alan) {
+            var inp = document.getElementById('kp-liste-inp-' + alan); if (!inp) return;
+            var kural = KP_LISTE_KURAL[alan] || {};
+            // Virgülle birden çok değer yapıştırılabilir
+            var yeni = String(inp.value || '').split(/[;,\n]+/).map(function (x) {
+                x = x.trim(); return kural.depo ? x.toUpperCase() : x;
+            }).filter(Boolean);
+            if (!yeni.length) { inp.focus(); return; }
+            var kotu = yeni.filter(function (x) {
+                return kural.depo ? !/^[A-Z0-9]{1,4}$/.test(x) : !(kural.re && kural.re.test(x));
+            });
+            if (kotu.length) {
+                toast((kural.depo ? 'Geçersiz depo kodu' : kural.hata) + ': ' + kotu.join(', '), 'err');
+                inp.focus(); return;
+            }
+            var liste = (_kpAyar[alan] || []).slice();
+            var kucuk = liste.map(function (x) { return String(x).toLowerCase(); });
+            yeni.forEach(function (x) {
+                if (kucuk.indexOf(x.toLowerCase()) === -1) { liste.push(x); kucuk.push(x.toLowerCase()); }
+            });
+            if (liste.length === (_kpAyar[alan] || []).length) { toast('Zaten listede', 'warn'); inp.value = ''; inp.focus(); return; }
+            kpListeKaydet(alan, liste, yeni.join(', ') + ' eklendi');
+        }
+        function kpListeCikar(alan, i) {
+            var liste = (_kpAyar[alan] || []).slice();
+            var cikan = liste[i];
+            if (cikan === undefined) return;
+            if ((KP_LISTE_KURAL[alan] || {}).bosOlmaz && liste.length <= 1) {
+                toast('En az bir depo kalmalı — önce yenisini ekleyin, sonra bunu çıkarın', 'warn'); return;
+            }
+            liste.splice(i, 1);
+            kpListeKaydet(alan, liste, cikan + ' çıkarıldı');
+        }
+        function kpListeKaydet(alan, liste, mesaj) {
+            var govde = {}; govde[alan] = liste;
+            kpAyarGonder(govde, mesaj, alan);
+        }
+        function kpAyarEtkin(cb) {
+            kpAyarGonder({ etkin: !!cb.checked }, 'Otomatik yenileme ' + (cb.checked ? 'açıldı' : 'kapatıldı'));
+        }
+        function kpAyarGonder(govde, mesaj, odakAlan) {
             fetch(kpApi() + '/bildirim_ayar', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde)
             }).then(function (r) { return r.json(); }).then(function (d) {
-                if (d.hata) { toast(d.hata, 'err'); return; }
-                toast('Bildirim ayarı kaydedildi', 'ok');
-                kpBildirimYukle();
+                if (d.hata) { toast(d.hata, 'err'); kpBildirimYukle(); return; }
+                toast(mesaj || 'Kaydedildi', 'ok');
+                kpBildirimYukle(odakAlan);
             }).catch(function (e) { toast('Kaydedilemedi: ' + e, 'err'); });
         }
         // ── EMİR AÇILACAK → İŞ YÖNETİMİ (kullanıcı 2026-10-06) ──
@@ -22355,6 +22438,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             'kaynak-plan': 'Kaynak Planı (üretilebilirlik takibi)',
             'montaj-plan': 'Montaj Planı — TK2 (üretilebilirlik takibi)',
             'metal-plan': 'Metal Enjeksiyon Planı — TK2 (üretilebilirlik takibi)',
+            'tk1tel-plan': 'Tel Üretim Planı — TK1 (eksik kontrolü)',
             // 2026-09-07: bu ikisi PANEL_SAYFALAR'da vardı ama BURADA YOKTU —
             // kutucukları çıkmadığı için yöneticiler izni panelden veremiyordu
             // (yalnız admin görebiliyordu). Arıza Onay eklenirken fark edildi.
@@ -24591,10 +24675,10 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
             if (sayfa === 'talepler') return true;           // Talep & Öneri: her kullanıcıya açık
             // Kod Sorgu: kendi izni ya da AS400 verisiyle çalışan plan/teyit izinleri (app._KOD_SORGU_IZIN)
             if (sayfa === 'kod-sorgu' && window.PANEL_KU && !panelAdmin() &&
-                ['kaynak-plan', 'montaj-plan', 'metal-plan', 'as400-teyit'].some(function (i) { return panelIzinler().indexOf(i) !== -1; })) return true;
+                ['kaynak-plan', 'montaj-plan', 'metal-plan', 'tk1tel-plan', 'as400-teyit'].some(function (i) { return panelIzinler().indexOf(i) !== -1; })) return true;
             // Eksik Analizi: kendi izni ya da plan / kod sorgu / teyit izinleri (app._EKSIK_IZIN)
             if (sayfa === 'eksik-analizi' && window.PANEL_KU && !panelAdmin() &&
-                ['kod-sorgu', 'kaynak-plan', 'montaj-plan', 'metal-plan', 'as400-teyit'].some(function (i) { return panelIzinler().indexOf(i) !== -1; })) return true;
+                ['kod-sorgu', 'kaynak-plan', 'montaj-plan', 'metal-plan', 'tk1tel-plan', 'as400-teyit'].some(function (i) { return panelIzinler().indexOf(i) !== -1; })) return true;
             if (!window.PANEL_KU) return sayfa !== 'kullanicilar'; // eski backend (gate yok) → kısıtlama yok
             if (panelAdmin()) return true;
             if (sayfa === 'kullanicilar') return false;      // yalnız admin
