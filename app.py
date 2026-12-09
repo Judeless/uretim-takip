@@ -331,6 +331,26 @@ def erisim_log_gorur(ku):
     return bool(ku) and (ku.get('kullanici_adi') or '').lower() in _ERISIM_LOG_GORUR
 
 
+# ── VARLIK NOKTASI (kullanıcı 2026-12-09) ──────────────────────────────────────
+# "Gün içinde işe gelip gelmediğimi diğer dashboard kullanıcılarına belirtmek için sağ
+# üst köşeye bir şey koyalım; sabah gelince aktif edeyim, iş yerinde olduğum anlaşılsın.
+# Ama bunu belirten bir şey YAZMASIN." → üst barın en sağında YAZISIZ nokta (title/etiket
+# yok). Yalnız sahibi açar/kapatır; açıkken herkes yeşil nokta görür, kapalıyken diğerleri
+# HİÇBİR ŞEY görmez (sahibi soluk noktayı görür ki açabilsin). Açıklık GÜNE bağlı:
+# genel_ayarlar.varlik_isareti = '2026-12-09' → yalnız o gün açık; ertesi sabah kendiliğinden
+# kapalı başlar. Sahip koda gömülü (Erişim Kaydı gibi).
+_VARLIK_SAHIBI = frozenset({'emre.dogutekin'})
+
+
+def varlik_sahibi_mi(ku):
+    return bool(ku) and (ku.get('kullanici_adi') or '').lower() in _VARLIK_SAHIBI
+
+
+def _varlik_aktif(conn):
+    r = conn.execute("SELECT deger FROM genel_ayarlar WHERE anahtar='varlik_isareti'").fetchone()
+    return bool(r) and (r['deger'] or '') == date.today().isoformat()
+
+
 def _cihaz_ozeti(ua):
     """User-Agent'tan kısa 'Android · Chrome' özeti (tam metin saklanmaz)."""
     ua = ua or ''
@@ -2547,7 +2567,9 @@ def dashboard_sayfasi():
         'erisim_log': erisim_log_gorur(ku),    # Erişim Kaydı sayfası yalnız buna açık
     }, ensure_ascii=False),
         # Diğer kullanıcılarda menü / sayfa / sayfa kodu HTML'e HİÇ yazılmaz (kullanıcı 2026-12-01)
-        erisim_log_gorur=erisim_log_gorur(ku))
+        erisim_log_gorur=erisim_log_gorur(ku),
+        # Varlık noktası: sahibi tıklar; ilk boyamada titreme olmasın diye durum da gelir
+        varlik_sahibi=varlik_sahibi_mi(ku), varlik_aktif=_varlik_aktif(get_db()))
 
 
 @app.route('/dashboard/onizleme')
@@ -2775,6 +2797,27 @@ def panel_oturum():
         'izinler': ku['izinler'],
         'sifre_gecici': ku['sifre_gecici'],
     }}), 200
+
+
+@app.route('/api/panel/varlik', methods=['GET'])
+@panel_gerekli()
+def panel_varlik():
+    """Varlık noktası durumu — her panel kullanıcısı okur. Yalnız {aktif}; ad/açıklama yok."""
+    return jsonify({'aktif': _varlik_aktif(get_db())})
+
+
+@app.route('/api/panel/varlik', methods=['POST'])
+@panel_gerekli()
+def panel_varlik_degistir():
+    """Varlık noktasını aç/kapat — YALNIZ sahibi (admin rolü yetmez). Body {aktif}."""
+    if not varlik_sahibi_mi(g.panel_ku):
+        return jsonify({'hata': 'Yetki yok'}), 403
+    aktif = bool((request.get_json(silent=True) or {}).get('aktif'))
+    conn = get_db()
+    conn.execute("INSERT OR REPLACE INTO genel_ayarlar (anahtar, deger) VALUES ('varlik_isareti', ?)",
+                 (date.today().isoformat() if aktif else '',))
+    conn.commit()
+    return jsonify({'aktif': _varlik_aktif(conn)})
 
 
 @app.route('/api/panel/sifre_degistir', methods=['POST'])
@@ -8924,6 +8967,24 @@ def aylik_uretim_kisi_secim():
     try:
         AU.kisi_secim_yaz(get_db(), yil, ay, d.get('anahtar'), d.get('secim'), d.get('isim'),
                           g.panel_ku['kullanici_adi'])
+    except ValueError as e:
+        return jsonify({'hata': str(e)}), 400
+    return jsonify({'ok': True})
+
+
+@app.route('/api/aylik_uretim/kod_secim', methods=['POST'])
+@panel_gerekli(izin='aylik-uretim')
+def aylik_uretim_kod_secim():
+    """Kod farkları tiki: {yil, ay, tesis, bolum, anahtar, kod, dahil: bool} — tiki kaldırılan kod ERP ↔ Forge
+    karşılaştırmasının iki tarafından çıkar; sonraki aylara taşınır (aylik_uretim.kod_secimleri)."""
+    import aylik_uretim as AU
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d.get('dahil'), bool):
+        return jsonify({'hata': 'dahil true / false olmalı'}), 400
+    yil, ay = _au_ay(d)
+    try:
+        AU.kod_secim_yaz(get_db(), yil, ay, d.get('tesis'), d.get('bolum'), d.get('anahtar'), d.get('kod'),
+                         d['dahil'], g.panel_ku['kullanici_adi'])
     except ValueError as e:
         return jsonify({'hata': str(e)}), 400
     return jsonify({'ok': True})

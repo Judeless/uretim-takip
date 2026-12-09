@@ -959,6 +959,44 @@ def kisi_secim_yaz(conn, yil, ay, anahtar, secim, isim, kullanici):
     conn.commit()
 
 
+# KOD FARKLARI SEÇİMİ (kullanıcı 2026-12-09): "forge'da yok ya da az ve forge'da fazla ya da yalnız
+# forge'da olan kodların hesaba dahil edilip edilmeyeceği ile ilgili olarak bu listedeki kodların
+# başında tik koymak için kutucuk olsun, tik konulan hesaba dahil edilsin. bir sonraki seferler için
+# de bu seçim hatırlansın". Varsayılan DAHİL (tikli = bugünkü hesap). Tiki kaldırılan kod ERP ↔ Forge
+# KARŞILAŞTIRMASINDAN iki taraftan çıkar (Forge adet / teorik / performans + karşılaştırmanın ERP adet /
+# teorik'i); ana ERP raporu (özet, tesis toplamı, sunum) DEĞİŞMEZ. Kişi seçimi gibi sonraki aylara
+# taşınır ama YALNIZ o ay farkı olan kodda uygulanır (ERP = Forge olan kod her zaman sayılır).
+def kod_secim_kur(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS aylik_kod_secim (
+        yil INTEGER, ay INTEGER, tesis TEXT, bolum TEXT, anahtar TEXT, dahil INTEGER, kod TEXT DEFAULT '',
+        kullanici TEXT DEFAULT '', guncellendi TEXT DEFAULT '', PRIMARY KEY (yil, ay, tesis, bolum, anahtar))""")
+
+
+def kod_secimleri(conn, yil, ay):
+    """{(tesis, bölüm, anahtar): (dahil, 'YYYY-MM')} — kodun bu aya kadarki EN SON seçimi."""
+    kod_secim_kur(conn)
+    out = {}
+    for t, b, a, d, y, m in conn.execute("SELECT tesis, bolum, anahtar, dahil, yil, ay FROM aylik_kod_secim "
+                                         "WHERE yil * 100 + ay <= ? ORDER BY yil, ay", (yil * 100 + ay,)):
+        out[(t, b, a)] = (bool(d), f'{y}-{m:02d}')
+    return out
+
+
+def kod_secim_yaz(conn, yil, ay, tesis, bolum, anahtar, kod, dahil, kullanici):
+    tesis, bolum, anahtar = str(tesis or '').strip().upper(), str(bolum or '').strip(), str(anahtar or '').strip()
+    if tesis not in ('TK1', 'TK2'):
+        raise ValueError('Geçersiz tesis')
+    if not re.fullmatch(r'[\w-]{1,40}', bolum):
+        raise ValueError('Geçersiz bölüm')
+    if not anahtar or len(anahtar) > 80 or any(c in anahtar for c in '<>"\'\n\r'):
+        raise ValueError('Geçersiz kod')
+    kod_secim_kur(conn)
+    conn.execute("INSERT OR REPLACE INTO aylik_kod_secim (yil, ay, tesis, bolum, anahtar, dahil, kod, kullanici, guncellendi) "
+                 "VALUES (?,?,?,?,?,?,?,?,?)", (yil, ay, tesis, bolum, anahtar, 1 if dahil else 0, str(kod or '')[:80],
+                                               kullanici or '', datetime.now().strftime('%Y-%m-%d %H:%M')))
+    conn.commit()
+
+
 def kisi_farklari(conn, yil, ay, f_saat):
     """Üretim personeli bazında IK ↔ Forge çalışma saati (kullanıcı 2026-11-17: "çalışma IK'ya bakım,
     kalite, depo personeli de giriyor, karşılaştırma yanlış oluyor. Forge'da adı tanımlı operatörler
@@ -1503,15 +1541,17 @@ def rapor(conn, yil, ay):
             bl['satirlar'].append(dict(satir, sure_sn=round(sn, 2) if sn else None, sure_kaynak=sk,
                                        sure_adim=adim_notu.get(b) if sk in ('Ana Veri', 'Forge') else None,
                                        teorik_saat=round(adet * sn / 3600, 2) if sn and adet > 0 else None,
-                                       sinif=kaynak, cok_bolum=len(hedef) > 1,
+                                       sinif=kaynak, cok_bolum=len(hedef) > 1, anahtar=fa,
                                        forge_adet=round(((f_uretim.get((tesis, b)) or {}).get(fa) or {}).get('adet') or 0, 2)))
     calisma, disarida, calisma_bilgi = calisma_haritasi(conn, yil, ay)
     # Forge tarafı: aynı hariç tutma + aynı birim süre; ERP'de bu bölümde olmayan kodlar ayrıca listelenir
     f_saat = forge_calisma(conn, yil, ay)
     k_fark, k_fark_not, k_fark_saatli = kisi_farklari(conn, yil, ay, f_saat)
+    k_secim = kod_secimleri(conn, yil, ay)
     f_ozet = {}
     for (tesis, b), kf in f_uretim.items():
-        o = f_ozet.setdefault((tesis, b), {'adet': 0.0, 'kod': 0, 'teorik_sn': 0.0, 'sureli_adet': 0.0, 'yalniz': []})
+        o = f_ozet.setdefault((tesis, b), {'adet': 0.0, 'kod': 0, 'teorik_sn': 0.0, 'sureli_adet': 0.0, 'yalniz': [],
+                                           'detay': {}})
         for fa, x in kf.items():
             n = _norm(x['kod'])
             if x['adet'] <= 0 or _haric_bul(n, kurallar) or n.startswith(HAMMADDE_ONEK):
@@ -1519,11 +1559,12 @@ def rapor(conn, yil, ay):
             sn, sk = sure_sec(n, x['kod'], tesis, b, forge_sn_bul(n, x['kod'], tesis, b)[0])
             o['adet'] += x['adet']
             o['kod'] += 1
+            o['detay'][fa] = (x['adet'], x['adet'] * sn if sn > 0 else 0.0)
             if sn > 0:
                 o['teorik_sn'] += x['adet'] * sn
                 o['sureli_adet'] += x['adet']
             if (tesis, b, fa) not in erp_gorulen:
-                o['yalniz'].append({'kod': x['kod'], 'adet': round(x['adet'], 2), 'sure_sn': round(sn, 2) if sn else None,
+                o['yalniz'].append({'kod': x['kod'], 'anahtar': fa, 'adet': round(x['adet'], 2), 'sure_sn': round(sn, 2) if sn else None,
                                     'sure_kaynak': sk, 'teorik_saat': round(x['adet'] * sn / 3600, 2) if sn else None,
                                     'tur': x['tur']})
     f_tesis = {}
@@ -1543,7 +1584,32 @@ def rapor(conn, yil, ay):
             teorik = bl['teorik_sn'] / 3600
             fsn = b == FASON
             fo, fs = f_ozet.get((tesis, b)) or {}, f_saat.get((tesis, b)) or {}
-            f_teorik = (fo.get('teorik_sn') or 0.0) / 3600
+            # KOD FARKLARI (kullanıcı 2026-11-03: "aradaki farkların hangi kodlardan kaynaklandığını görmeliyim")
+            farklar = [{'kod': s_['kod'], 'anahtar': s_['anahtar'], 'aciklama': s_['aciklama'], 'erp': s_['adet'],
+                        'forge': s_.get('forge_adet') or 0.0, 'sure_sn': s_['sure_sn']} for s_ in bl['satirlar']] + \
+                      [{'kod': x['kod'], 'anahtar': x['anahtar'], 'aciklama': "yalnız Forge'da" + (f" ({x['tur']})" if x.get('tur') else ''),
+                        'erp': 0.0, 'forge': x['adet'], 'sure_sn': x['sure_sn']} for x in fo.get('yalniz', [])]
+            for x in farklar:
+                x['fark'] = round(x['forge'] - x['erp'], 2)
+                x['fark_saat'] = round(x['fark'] * x['sure_sn'] / 3600, 2) if x['sure_sn'] else None
+            farklar = sorted((x for x in farklar if abs(x['fark']) >= 0.5), key=lambda x: (-abs(x['fark']), x['kod']))
+            # KOD SEÇİMİ (2026-12-09, bkz. kod_secim_kur): tiki kaldırılan farklı kod karşılaştırmanın İKİ
+            # tarafından düşülür — ERP satırları (adet + adet × birim süre) ve Forge'un aynı anahtarlı kaydı
+            for x in farklar:
+                sec = k_secim.get((tesis, b, x['anahtar']))
+                x['dahil'] = sec[0] if sec else True
+                x['secim_ay'] = sec[1] if sec else None
+            h_kod = {x['anahtar'] for x in farklar if not x['dahil']}
+            e_hs = [s_ for s_ in bl['satirlar'] if s_['anahtar'] in h_kod]
+            e_adet = sum(s_['adet'] for s_ in e_hs)
+            e_sn = sum(s_['adet'] * s_['sure_sn'] for s_ in e_hs if s_['sure_sn'] and s_['adet'] > 0)
+            f_hs = [d_ for d_ in ((fo.get('detay') or {}).get(a_) for a_ in h_kod) if d_]
+            fh_adet, fh_sn = sum(d_[0] for d_ in f_hs), sum(d_[1] for d_ in f_hs)
+            teorik_k = max(0.0, bl['teorik_sn'] - e_sn) / 3600          # karşılaştırmanın ERP teoriği
+            f_teorik = max(0.0, (fo.get('teorik_sn') or 0.0) - fh_sn) / 3600
+            f_adet = (fo.get('adet') or 0.0) - fh_adet
+            f_sureli = (fo.get('sureli_adet') or 0.0) - sum(d_[0] for d_ in f_hs if d_[1] > 0)
+            f_yalniz = [x for x in fo.get('yalniz', []) if x['anahtar'] not in h_kod]
             # ÜRETİM PERSONELİ BAZINDA SAAT (kisi_farklari): Forge = vardiya (+ 'IK süresini dahil et'
             # seçilenlerde IK'ya tamamlanır, 'hariç' çıkar); IK = yalnız üretim personelinin IK saati,
             # kişinin vardiya bölümlerine dağıtılmış. Kişi verisi yoksa eski değerler.
@@ -1551,19 +1617,22 @@ def rapor(conn, yil, ay):
             f_cal = kt['forge'] if kt else fs.get('saat', 0.0)
             ik_u = kt.get('ik') if kt else None
             forge_o = None if fsn else {
-                'adet': round(fo.get('adet', 0.0), 2), 'kod': fo.get('kod', 0), 'teorik_saat': round(f_teorik, 1),
-                'sure_kapsami': round(fo['sureli_adet'] / fo['adet'], 3) if fo.get('adet') else None,
+                'adet': round(f_adet, 2), 'kod': fo.get('kod', 0) - len(f_hs), 'teorik_saat': round(f_teorik, 1),
+                'sure_kapsami': round(f_sureli / f_adet, 3) if f_adet > 0 else None,
+                # karşılaştırmanın ERP tarafı (tiki kaldırılan kodlar düşülmüş; ana rapor o['adet'] / o['teorik_saat'])
+                'erp_adet': round(bl['adet'] - e_adet, 2), 'erp_teorik': round(teorik_k, 1),
+                'haric_kod': len(h_kod), 'haric_erp': round(e_adet, 2), 'haric_forge': round(fh_adet, 2),
                 'calisma': round(f_cal, 1), 'calisma_vardiya': fs.get('saat', 0.0),
                 'ik_eklenen': kt.get('ik_eklenen', 0.0), 'haric_saat': kt.get('haric_saat', 0.0),
                 'brut': fs.get('brut', 0.0), 'mola': fs.get('mola', 0.0),
                 'kisi': kt.get('forge_kisi', fs.get('kisi', 0)), 'kisi_gun': fs.get('kisi_gun', 0),
                 'ik_uretim': ik_u, 'ik_kisi': kt.get('ik_kisi') if ik_u is not None else None,
-                'performans_ik_uretim': round(teorik / ik_u, 3) if ik_u and not fsn else None,
+                'performans_ik_uretim': round(teorik_k / ik_u, 3) if ik_u and not fsn else None,
                 'performans': round(f_teorik / f_cal, 3) if f_cal else None,
                 # PERF. ERP ÷ FORGE (kullanıcı 2026-11-17): "forge karşılaştırmasında performansı teorik
                 # ERP ile çalışma Forge'u kıyaslayıp hesaplayalım" — teyitli üretim ÷ vardiya saati
-                'performans_erp': round(teorik / f_cal, 3) if f_cal and not fsn else None,
-                'yalniz_sayi': len(fo.get('yalniz', [])), 'yalniz_adet': round(sum(x['adet'] for x in fo.get('yalniz', [])), 2)}
+                'performans_erp': round(teorik_k / f_cal, 3) if f_cal and not fsn else None,
+                'yalniz_sayi': len(f_yalniz), 'yalniz_adet': round(sum(x['adet'] for x in f_yalniz), 2)}
             # DURUŞLAR DÜŞÜLMÜŞ (kullanıcı 2026-11-03): Forge'un mola dışı duruşları hem IK saatinden hem
             # Forge vardiya saatinden düşülür; performans = teorik ÷ net çalışma
             durus_o = None
@@ -1577,7 +1646,11 @@ def rapor(conn, yil, ay):
                            'performans_forge': round(f_teorik / f_net, 3) if f_net > 0 else None}
                 forge_o['durus'] = d_s
                 ft = f_tesis.setdefault(tesis, {'adet': 0.0, 'teorik_saat': 0.0, 'calisma': 0.0, 'kisi': 0, 'durus': 0.0,
-                                                'ik_net': 0.0, 'teorik_erp': 0.0, 'ik_uretim': None, 'ik_kisi': 0})
+                                                'ik_net': 0.0, 'teorik_erp': 0.0, 'ik_uretim': None, 'ik_kisi': 0,
+                                                'erp_adet': 0.0, 'erp_teorik': 0.0, 'haric_kod': 0})
+                ft['erp_adet'] += forge_o['erp_adet']
+                ft['erp_teorik'] += teorik_k
+                ft['haric_kod'] += len(h_kod)
                 if ik_u is not None:
                     ft['ik_uretim'] = (ft['ik_uretim'] or 0.0) + ik_u
                     ft['ik_kisi'] += forge_o['ik_kisi'] or 0
@@ -1589,15 +1662,6 @@ def rapor(conn, yil, ay):
                 if top:
                     ft['ik_net'] += ik_net
                     ft['teorik_erp'] += teorik
-            # KOD FARKLARI (kullanıcı 2026-11-03: "aradaki farkların hangi kodlardan kaynaklandığını görmeliyim")
-            farklar = [{'kod': s_['kod'], 'aciklama': s_['aciklama'], 'erp': s_['adet'], 'forge': s_.get('forge_adet') or 0.0,
-                        'sure_sn': s_['sure_sn']} for s_ in bl['satirlar']] + \
-                      [{'kod': x['kod'], 'aciklama': "yalnız Forge'da" + (f" ({x['tur']})" if x.get('tur') else ''), 'erp': 0.0,
-                        'forge': x['adet'], 'sure_sn': x['sure_sn']} for x in fo.get('yalniz', [])]
-            for x in farklar:
-                x['fark'] = round(x['forge'] - x['erp'], 2)
-                x['fark_saat'] = round(x['fark'] * x['sure_sn'] / 3600, 2) if x['sure_sn'] else None
-            farklar = sorted((x for x in farklar if abs(x['fark']) >= 0.5), key=lambda x: (-abs(x['fark']), x['kod']))
             ozet.append({'fason': fsn, 'tesis': tesis, 'bolum': b, 'ad': bl['ad'], 'adet': round(bl['adet'], 2), 'kod': bl['kod'],
                          'rpr': round(bl['rpr'], 2), 'cfi': round(bl['cfi'], 2),
                          'cop': round(bl['cop'], 2) if cop_okundu else None,
@@ -1609,7 +1673,7 @@ def rapor(conn, yil, ay):
                          'performans': round(teorik / top, 3) if top else None,
                          'performans_nos': round(teorik / nos, 3) if nos else None,
                          'forge': forge_o,
-                         'forge_yalniz': sorted(fo.get('yalniz', []), key=lambda x: -x['adet'])[:300],
+                         'forge_yalniz': sorted(f_yalniz, key=lambda x: -x['adet'])[:300],
                          'durus': durus_o,
                          'kisi_farki': k_fark.get((tesis, b)) if forge_o else None,
                          'kod_farklari': farklar[:400], 'kod_fark_sayisi': len(farklar),
@@ -1621,7 +1685,7 @@ def rapor(conn, yil, ay):
         ft['performans_erp_net'] = round(ft['teorik_erp'] / ft['ik_net'], 3) if ft['ik_net'] > 0 else None
         for k in ('durus', 'ik_net', 'teorik_erp'):
             ft[k] = round(ft[k], 1)
-        for k in ('adet', 'teorik_saat', 'calisma'):
+        for k in ('adet', 'teorik_saat', 'calisma', 'erp_adet', 'erp_teorik'):
             ft[k] = round(ft[k], 1)
         if ft.get('ik_uretim') is not None:
             ft['ik_uretim'] = round(ft['ik_uretim'], 1)
@@ -1797,7 +1861,8 @@ def excel(r):
     w['A1'].font = Font(bold=True, size=12)
     bas = ['Tesis', 'Bölüm', 'Adet ERP', 'Adet Forge', 'Fark (Forge − ERP)', 'Teorik saat ERP', 'Teorik saat Forge',
            'Çalışma IK (üretim personeli)', 'Çalışma Forge (vardiya − mola)', 'Forge mola', 'Kişi IK', 'Kişi Forge',
-           'Performans ERP ÷ IK', 'Performans ERP ÷ Forge', "Yalnız Forge'da kod", "Yalnız Forge'da adet"]
+           'Performans ERP ÷ IK', 'Performans ERP ÷ Forge', "Yalnız Forge'da kod", "Yalnız Forge'da adet",
+           'Hesap dışı kod (tiki kaldırılan)']
     w.append(bas)
     for i in range(1, len(bas) + 1):
         c = w.cell(row=2, column=i)
@@ -1808,11 +1873,12 @@ def excel(r):
         if not f:
             continue
         iku = f.get('ik_uretim')
-        w.append([o['tesis'], o['ad'], o['adet'], f['adet'], round(f['adet'] - o['adet'], 2), o['teorik_saat'], f['teorik_saat'],
+        e_adet, e_teo = f.get('erp_adet', o['adet']), f.get('erp_teorik', o['teorik_saat'])
+        w.append([o['tesis'], o['ad'], e_adet, f['adet'], round(f['adet'] - e_adet, 2), e_teo, f['teorik_saat'],
                   (iku if iku is not None else o['calisma']) or None, f['calisma'] or None, f['mola'] or None,
                   (f.get('ik_kisi') if iku is not None else o['kisi']) or None, f['kisi'] or None,
                   f.get('performans_ik_uretim') if iku is not None else o['performans'], f.get('performans_erp'),
-                  f['yalniz_sayi'] or None, f['yalniz_adet'] or None])
+                  f['yalniz_sayi'] or None, f['yalniz_adet'] or None, f.get('haric_kod') or None])
         for col in (13, 14):
             w.cell(row=w.max_row, column=col).number_format = '0%'
     w.append([])
@@ -1820,6 +1886,8 @@ def excel(r):
               've işlem eki taşıyan (delme, zımpara, somun…) kayıtlar ayrıca sayılmaz; yalnız işlem kaydı olan parçada en büyük '
               'işlem, tel\'de yalnız hidrolik pres adedi. İşleme ve fason rapora dahil değil.',
               'Teorik saat: iki tarafta da aynı birim süre — fark yalnız adetten gelir.',
+              'Hesap dışı kod: panelde Kod farkları listesinde tiki kaldırılan kod — karşılaştırmanın iki tarafından '
+              '(ERP ve Forge adet / teorik / performans) çıkar; ana rapor sayfaları değişmez.',
               'Performans ERP ÷ Forge: teorik saat ERP ÷ çalışma Forge.',
               "Çalışma IK (üretim personeli): yalnız Forge'da tanımlı / vardiyası olan kişilerin IK saati (NçS + mesai), "
               'kişinin o ayki vardiya saatleri oranında bölümlere dağıtılmış — bakım, kalite, depo gibi personel girmez. '
@@ -1828,7 +1896,7 @@ def excel(r):
               'Forge çalışma: vardiya giriş–çıkış, kişi-gün başına birleşim (paralel vardiya çift sayılmaz), çay / yemek molası '
               've namaz düşülmüş; setup / fikstür gibi planlı işler çalışma sayılır.']:
         w.append([x])
-    for i, wd in enumerate([7, 22, 11, 11, 13, 12, 12, 14, 16, 10, 8, 9, 13, 14, 12, 12], start=1):
+    for i, wd in enumerate([7, 22, 11, 11, 13, 12, 12, 14, 16, 10, 8, 9, 13, 14, 12, 12, 13], start=1):
         w.column_dimensions[get_column_letter(i)].width = wd
     w.row_dimensions[2].height = 44
     w.freeze_panes = 'C3'

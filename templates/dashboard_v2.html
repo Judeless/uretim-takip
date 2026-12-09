@@ -504,6 +504,22 @@
             background: var(--grad-violet); color: #fff;
             box-shadow: 0 2px 10px rgba(139, 92, 246, 0.4);
         }
+        /* VARLIK NOKTASI (2026-12-09) — YAZISIZ. Açıkken herkes yeşil nokta görür; kapalıyken
+           diğer kullanıcılarda hiç görünmez, yalnız sahibine soluk halka (tıklayıp açsın). */
+        .varlik-nokta {
+            display: none; flex-shrink: 0; width: 12px; height: 12px; padding: 0; margin: 0 2px;
+            border: none; border-radius: 50%; appearance: none; -webkit-appearance: none;
+            background: #22c55e;
+            box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18), 0 0 10px rgba(34, 197, 94, 0.55);
+            transition: transform .15s, opacity .15s, background .15s;
+        }
+        .varlik-nokta.acik, .varlik-nokta.sahip { display: inline-block; }
+        .varlik-nokta.sahip { cursor: pointer; }
+        .varlik-nokta.sahip:not(.acik) {
+            background: transparent; opacity: .45; box-shadow: inset 0 0 0 1.5px var(--muted);
+        }
+        .varlik-nokta.sahip:hover { transform: scale(1.3); opacity: 1; }
+        .varlik-nokta.sahip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
         /* ── SAYFALAR (SPA) ── */
         .page { display: none; }
@@ -1016,6 +1032,9 @@
         .au-tablo td { padding: 6px 8px; border-bottom: 1px solid var(--border-subtle); text-align: right; }
         .au-tablo .sol { text-align: left; }
         .au-tablo tr.au-satir { cursor: pointer; }
+        .au-tablo tr.au-kod-disari td { opacity: .45; }
+        .au-tablo tr.au-kod-disari td:first-child { opacity: 1; }
+        .au-tablo input.au-kod-sec { width: 15px; height: 15px; cursor: pointer; accent-color: var(--primary); vertical-align: middle; }
         .au-tablo tr.au-satir:hover td { background: var(--surface-2); }
         .au-tablo tr.au-toplam td { font-weight: 800; background: var(--surface-2); }
         .au-tablo .au-cikar { border: 0; background: none; color: var(--dim); cursor: pointer; font-size: .8rem; padding: 0 4px; }
@@ -6317,6 +6336,13 @@ window.__I18N_SOZLUK__ = {
                             <svg viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" rx="1.5" fill="#fff"/><rect width="6" height="12" fill="#009246"/><rect x="12" width="6" height="12" fill="#ce2b37"/></svg>
                             <span>IT</span></button>
                     </div>
+                    {# VARLIK NOKTASI (kullanıcı 2026-12-09) — bilerek YAZISIZ: title/etiket yok. Yalnız sahibi tıklar. #}
+                    {% if varlik_sahibi %}
+                    <button type="button" id="varlik-nokta" class="varlik-nokta sahip{% if varlik_aktif %} acik{% endif %}"
+                            onclick="varlikDegistir()" aria-pressed="{{ 'true' if varlik_aktif else 'false' }}"></button>
+                    {% else %}
+                    <span id="varlik-nokta" class="varlik-nokta{% if varlik_aktif %} acik{% endif %}" aria-hidden="true"></span>
+                    {% endif %}
                 </div>
             </div>
 
@@ -10615,11 +10641,40 @@ window.__I18N_SOZLUK__ = {
             }
             if (dil) {
                 if (mobil && dil.parentNode !== hedef) hedef.appendChild(dil);
-                else if (!mobil && dil.parentNode === hedef) sag.appendChild(dil);
+                // varlık noktası hep en sağda kalsın (null ise sona ekler)
+                else if (!mobil && dil.parentNode === hedef) sag.insertBefore(dil, document.getElementById('varlik-nokta'));
             }
             hedef.style.display = mobil ? '' : 'none';
         }
         window.addEventListener('resize', mobilYerlesim);
+
+        // ══ VARLIK NOKTASI (kullanıcı 2026-12-09) — yazısız; durum güne bağlı (sunucu) ══
+        function varlikBoya(aktif) {
+            var n = document.getElementById('varlik-nokta'); if (!n) return;
+            n.classList.toggle('acik', !!aktif);
+            if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', aktif ? 'true' : 'false');
+        }
+        function varlikYukle() {
+            if (document.hidden) return;
+            fetch('/api/panel/varlik', { credentials: 'same-origin' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (j) { if (j) varlikBoya(j.aktif); })
+                .catch(function () {});
+        }
+        {% if varlik_sahibi %}
+        function varlikDegistir() {
+            var n = document.getElementById('varlik-nokta');
+            var yeni = !(n && n.classList.contains('acik'));
+            varlikBoya(yeni);
+            fetch('/api/panel/varlik', { method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aktif: yeni }) })
+                .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                .then(function (j) { varlikBoya(j.aktif); })
+                .catch(function () { varlikBoya(!yeni); });
+        }
+        {% endif %}
+        setInterval(varlikYukle, 60000);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) varlikYukle(); });
         window.addEventListener('popstate', function (e) {
             var st = e.state || {};
             var sb = document.getElementById('sidebar');
@@ -14386,6 +14441,28 @@ window.__I18N_SOZLUK__ = {
                 auYukle();
             } catch (e) { toast(e.message, 'err'); sel.disabled = false; }
         }
+        async function auKodSecim(cb) {
+            var s = auSecili(), dahil = cb.checked;
+            cb.disabled = true;
+            try {
+                var r = await panelFetch('/api/aylik_uretim/kod_secim', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ yil: s.yil, ay: s.ay, tesis: cb.getAttribute('data-tesis'), bolum: cb.getAttribute('data-bolum'),
+                        anahtar: cb.getAttribute('data-anahtar'), kod: cb.getAttribute('data-kod'), dahil: dahil }) });
+                var d = await spJson(r);
+                if (!r.ok) throw new Error(d.hata || ('HTTP ' + r.status));
+                toast(cb.getAttribute('data-kod') + ': ' + (dahil ? 'hesaba dahil' : 'hesap dışı'), 'ok');
+                await auTazele();
+            } catch (e) { toast(e.message, 'err'); cb.checked = !dahil; cb.disabled = false; }
+        }
+        // Yükleniyor yazmadan yeniden çiz: açık kırılımlar ve kaydırma yerinde kalır
+        async function auTazele() {
+            var s = auSecili();
+            var r = await panelFetch('/api/aylik_uretim?yil=' + s.yil + '&ay=' + s.ay);
+            var d = await spJson(r);
+            if (!r.ok) throw new Error(d.hata || ('HTTP ' + r.status));
+            _au.veri = d;
+            auCiz();
+        }
         function auPerf(v) { return v === null || v === undefined ? '—' : '<span class="au-perf ' + (v >= 0.9 ? 'iyi' : 'dusuk') + '">' + auYuzde(v) + '</span>'; }
         function auFarkHucre(f, e) {
             var d = (f || 0) - (e || 0);
@@ -14441,17 +14518,27 @@ window.__I18N_SOZLUK__ = {
                 return '<button class="btn ' + (anahtar(x) === _au.fark ? 'btn-primary' : 'btn-ghost') + '" style="padding:3px 10px;font-size:.76rem" onclick="auFarkAc(\'' + anahtar(x) + '\')">' +
                     x.tesis + ' ' + esc(x.ad) + ' · ' + fmt(x.kod_fark_sayisi || 0) + '</button>';
             }).join('');
-            var eksi = l.filter(function (x) { return x.fark < 0; }), arti = l.filter(function (x) { return x.fark > 0; });
+            // KOD SEÇİMİ (kullanıcı 2026-12-09): "tik konulan hesaba dahil edilsin, bir sonraki seferler için de bu
+            // seçim hatırlansın" — toplamlar yalnız tikli kodlardan; tiki kaldırılan kod karşılaştırmanın iki tarafından çıkar
+            var dahil = l.filter(function (x) { return x.dahil !== false; });
+            var eksi = dahil.filter(function (x) { return x.fark < 0; }), arti = dahil.filter(function (x) { return x.fark > 0; });
             var top = function (a) { return a.reduce(function (t, x) { return t + x.fark; }, 0); };
+            var eA = f.erp_adet !== undefined ? f.erp_adet : o.adet;
             return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' + cip + '</div>' +
-                '<div style="font-size:.8rem;line-height:1.7;margin-bottom:8px"><b>' + o.tesis + ' ' + esc(o.ad) + '</b>: ERP ' + auSayi(o.adet) + ' · Forge ' + auSayi(f.adet) + ' · fark ' + auFarkHucre(f.adet, o.adet) +
+                '<div style="font-size:.8rem;line-height:1.7;margin-bottom:8px"><b>' + o.tesis + ' ' + esc(o.ad) + '</b>: ERP ' + auSayi(eA) + ' · Forge ' + auSayi(f.adet) + ' · fark ' + auFarkHucre(f.adet, eA) +
+                (f.haric_kod ? ' · <span style="color:var(--muted)" title="Tiki kaldırılan kodlar: ERP ' + auSayi(f.haric_erp) + ' · Forge ' + auSayi(f.haric_forge) + '">hesap dışı: ' + f.haric_kod + ' kod</span>' : '') +
                 '<br><span style="color:var(--danger)">Forge\'da az / yok: ' + eksi.length + ' kod · ' + auSayi(top(eksi)) + '</span>' +
                 ' · <span style="color:#0284C7">Forge\'da fazla / yalnız Forge\'da: ' + arti.length + ' kod · +' + auSayi(top(arti)) + '</span>' +
                 (o.kod_fark_sayisi > l.length ? ' · <span style="color:var(--muted)">ilk ' + l.length + ' kod</span>' : '') +
-                '<br><span style="color:var(--muted);font-size:.74rem">Farkın olası sebepleri: üretim Forge\'a başka kodla / ekle yazılmış, aynı ay teyit edilmemiş (ya da önceki ayın üretimi bu ay teyit edilmiş), operatör kaydı eksik.</span></div>' +
-                (l.length ? '<table class="au-tablo"><thead><tr><th class="sol">Kod</th><th class="sol">Açıklama</th><th>ERP</th><th>Forge</th><th>Fark</th><th>Birim sn</th><th title="Fark × birim süre">Fark (teorik saat)</th></tr></thead><tbody>' +
+                '<br><span style="color:var(--muted);font-size:.74rem">Farkın olası sebepleri: üretim Forge\'a başka kodla / ekle yazılmış, aynı ay teyit edilmemiş (ya da önceki ayın üretimi bu ay teyit edilmiş), operatör kaydı eksik.</span>' +
+                '<br><span style="color:var(--muted);font-size:.74rem">Tikli kod hesaba dahildir; tiki kaldırılan kod ERP ↔ Forge karşılaştırmasında iki taraftan da çıkar (adet, teorik saat, performans), ana rapor değişmez. Seçim kaydedilir ve sonraki aylara taşınır.</span></div>' +
+                (l.length ? '<table class="au-tablo"><thead><tr><th class="sol" style="width:28px" title="Tikli = hesaba dahil">✓</th><th class="sol">Kod</th><th class="sol">Açıklama</th><th>ERP</th><th>Forge</th><th>Fark</th><th>Birim sn</th><th title="Fark × birim süre">Fark (teorik saat)</th></tr></thead><tbody>' +
                     l.map(function (x) {
-                        return '<tr><td class="sol"><b>' + esc(x.kod) + '</b></td><td class="sol">' + esc(x.aciklama || '') + '</td><td>' + (x.erp ? auSayi(x.erp) : '—') + '</td><td>' + (x.forge ? auSayi(x.forge) : '—') +
+                        var ic = x.dahil !== false;
+                        return '<tr' + (ic ? '' : ' class="au-kod-disari"') + '><td class="sol"><input type="checkbox" class="au-kod-sec"' + (ic ? ' checked' : '') +
+                            ' data-tesis="' + esc(o.tesis) + '" data-bolum="' + esc(o.bolum) + '" data-anahtar="' + esc(x.anahtar || x.kod) + '" data-kod="' + esc(x.kod) + '"' +
+                            ' title="' + (ic ? 'Hesaba dahil — tiki kaldır: hesap dışı' : 'Hesap dışı' + (x.secim_ay ? ' (' + esc(x.secim_ay) + ' seçimi)' : '') + ' — tikle: hesaba dahil') + '" onchange="auKodSecim(this)"></td>' +
+                            '<td class="sol"><b>' + esc(x.kod) + '</b></td><td class="sol">' + esc(x.aciklama || '') + '</td><td>' + (x.erp ? auSayi(x.erp) : '—') + '</td><td>' + (x.forge ? auSayi(x.forge) : '—') +
                             '</td><td>' + auFarkHucre(x.forge, x.erp) + '</td><td>' + auSayi(x.sure_sn, 10) + '</td><td>' + (x.fark_saat ? auSayi(x.fark_saat, 10) : '') + '</td></tr>';
                     }).join('') + '</tbody></table>'
                     : '<span style="color:var(--success)">Bu bölümde ERP ile Forge adetleri kod kod aynı.</span>');
@@ -14488,14 +14575,17 @@ window.__I18N_SOZLUK__ = {
                     var fT = 'Vardiya ' + auSayi(f.calisma_vardiya, 10) + ' sa (giriş–çıkış ' + auSayi(f.brut, 10) + ' − mola ' + auSayi(f.mola, 10) + ')' +
                         (f.ik_eklenen ? ' + IK\'dan eklenen ' + auSayi(f.ik_eklenen, 10) : '') + (f.haric_saat ? ' − hariç ' + auSayi(f.haric_saat, 10) : '') +
                         ' · ' + f.kisi_gun + ' kişi-gün · tıkla: operatör farkları';
-                    e.adet += o.adet || 0; e.teorik += o.teorik_saat || 0; e.cal += ikS || 0; e.kisi += ikK || 0;
-                    govde += '<tr class="au-satir" onclick="auFarkAc(\'' + t + '-' + o.bolum + '\')" title="Tıkla: bu bölümün kod farkları"><td class="sol">' + t + '</td><td class="sol"><b>' + esc(o.ad) + '</b> <span style="color:var(--muted);font-size:.72rem">🔍</span></td>' +
-                        '<td>' + auSayi(o.adet) + '</td><td>' + auSayi(f.adet) + '</td><td>' + fark(f.adet, o.adet) + '</td>' +
-                        '<td>' + bs(o.teorik_saat) + '</td><td>' + bs(f.teorik_saat) + '</td>' +
+                    // KOD SEÇİMİ (2026-12-09): ERP tarafı karşılaştırmanınki — Kod farkları'nda tiki kaldırılan kodlar düşülmüş
+                    var eA = f.erp_adet !== undefined ? f.erp_adet : o.adet, eT = f.erp_teorik !== undefined ? f.erp_teorik : o.teorik_saat;
+                    e.adet += eA || 0; e.teorik += eT || 0; e.cal += ikS || 0; e.kisi += ikK || 0;
+                    govde += '<tr class="au-satir" onclick="auFarkAc(\'' + t + '-' + o.bolum + '\')" title="Tıkla: bu bölümün kod farkları"><td class="sol">' + t + '</td><td class="sol"><b>' + esc(o.ad) + '</b> <span style="color:var(--muted);font-size:.72rem">🔍</span>' +
+                        (f.haric_kod ? ' <span style="color:var(--muted);font-size:.7rem" title="Kod farkları listesinde tiki kaldırılan kodlar bu satırın iki tarafından da düşüldü">−' + f.haric_kod + ' kod</span>' : '') + '</td>' +
+                        '<td>' + auSayi(eA) + '</td><td>' + auSayi(f.adet) + '</td><td>' + fark(f.adet, eA) + '</td>' +
+                        '<td>' + bs(eT) + '</td><td>' + bs(f.teorik_saat) + '</td>' +
                         '<td' + kh + ' title="' + esc(ikT) + '">' + bs(ikS) + (uret ? '' : '<span style="color:var(--danger)">*</span>') + '</td><td' + kh + ' title="' + esc(fT) + '">' + bs(f.calisma) +
                         (f.ik_eklenen ? '<div style="color:var(--muted);font-size:.68rem">+' + auSayi(f.ik_eklenen, 10) + ' IK</div>' : '') + '</td><td' + kh + '>' + fark(f.calisma, ikS) + '</td>' +
                         '<td' + kh + '>' + (ikK || '—') + '</td><td' + kh + '>' + (f.kisi || '—') + ' <span style="font-size:.7rem">👥</span></td>' +
-                        '<td>' + perf(ikS ? (o.teorik_saat || 0) / ikS : null) + '</td><td>' + perf(f.calisma ? (o.teorik_saat || 0) / f.calisma : null) + '</td>' +
+                        '<td>' + perf(ikS ? (eT || 0) / ikS : null) + '</td><td>' + perf(f.calisma ? (eT || 0) / f.calisma : null) + '</td>' +
                         '<td style="color:var(--muted)">' + (f.yalniz_sayi ? f.yalniz_sayi + ' kod · ' + auSayi(f.yalniz_adet) : '') + '</td></tr>';
                 });
                 var ft = (r.forge_tesis || {})[t] || {};
