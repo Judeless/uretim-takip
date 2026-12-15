@@ -10940,6 +10940,7 @@ window.__I18N_SOZLUK__ = {
                     ksCiz();
                     if (x.d.bulundu && _ks.sekme === '3') ksHareketYukle();
                     else if (x.d.bulundu && _ks.sekme === 'R') ksResimYukle();
+                    if (x.d.bulundu) ksResimliYukle(x.d);
                     if (!ayniKod) window.scrollTo(0, 0);
                 })
                 .catch(function (e) { el.innerHTML = '<div class="ks-kart" style="color:var(--danger);font-weight:700">⚠ ' + esc(e.message) + '</div>'; });
@@ -11154,7 +11155,8 @@ window.__I18N_SOZLUK__ = {
             var kod = d.kod;
             if (_ks.resim[kod] && !zorla && !_ks.resim[kod].hata) return;
             if (!_ks.resim[kod] || _ks.resim[kod].hata) { _ks.resim[kod] = { yukleniyor: true }; ksCiz(); }
-            panelFetch('/api/as400/kod_sorgu/resim?kod=' + encodeURIComponent(kod))
+            else if (zorla) { _ks.resim[kod].yukleniyor = true; ksCiz(); }
+            panelFetch('/api/as400/kod_sorgu/resim?kod=' + encodeURIComponent(kod) + (zorla ? '&yenile=1' : ''))
                 .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                 .then(function (x) {
                     _ks.resim[kod] = x.ok ? x.j : { hata: x.j.hata || 'okunamadı' };
@@ -11163,10 +11165,23 @@ window.__I18N_SOZLUK__ = {
                     if (x.ok && !_ks.onizleme && x.j.tam.length && x.j.tam[0].tarayicida && !mobilMi())   // ilk resim kendiliğinden açılsın
                         _ks.onizleme = { id: x.j.tam[0].id, ad: x.j.tam[0].ad, url: ksResimUrl(x.j.tam[0].id, x.j.tam[0].ad) };
                     ksCiz();
-                    clearTimeout(_ks.resimZaman);         // dizin kuruluyorsa birkaç saniyede bir tazele
-                    if (x.ok && x.j.dizin && x.j.dizin.calisiyor && _ks.sekme === 'R') _ks.resimZaman = setTimeout(function () { ksResimYukle(true); }, 5000);
                 })
                 .catch(function (e) { _ks.resim[kod] = { hata: e.message }; ksCiz(); });
+        }
+        // Ağaçtaki parçaların R işareti: her parça kendi resim klasöründe aranır (ana ekranı bekletmez)
+        function ksResimliYukle(d) {
+            var kodlar = ((d.agac || {}).parcalar || []).map(function (p) { return p.kod; }).filter(Boolean).slice(0, 80);
+            if (!kodlar.length) return;
+            var kod = d.kod;
+            panelFetch('/api/as400/kod_sorgu/resimli?kodlar=' + encodeURIComponent(kodlar.join(',')))
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (j) {
+                    if (!j || !_ks.veri || _ks.veri.kod !== kod) return;
+                    var once = (_ks.veri.resimli || []).join(',');
+                    var yeni = (_ks.veri.resimli || []).concat(j.resimli || []).filter(function (k, i, a) { return a.indexOf(k) === i; }).sort();
+                    _ks.veri.resimli = yeni;
+                    if (yeni.join(',') !== once && _ks.sekme === '9') ksCiz();
+                }).catch(function () { });
         }
         function ksResimAc(kod) { _ks.sonrakiSekme = 'R'; ksSorgula(kod); }   // ağaçtaki R
         function ksResimUrl(id, ad) { return '/api/as400/kod_sorgu/resim/' + id + '/' + encodeURIComponent(ad || 'resim'); }
@@ -11188,7 +11203,7 @@ window.__I18N_SOZLUK__ = {
                 .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                 .then(function (x) {
                     if (!x.ok) { toast(x.j.hata || 'Başarısız', 'err'); return; }
-                    toast(x.j.basladi ? 'Dizin yenileniyor — birkaç dakika sürer' : 'Dizin zaten yenileniyor', 'ok');
+                    toast(x.j.basladi ? 'Tüm arşiv dizinleniyor — birkaç dakika sürer' : 'Dizinleme zaten sürüyor', 'ok');
                     ksResimYukle(true);
                 }).catch(function (e) { toast(e.message, 'err'); });
         }
@@ -11196,7 +11211,7 @@ window.__I18N_SOZLUK__ = {
             var r = (_ks.resim || {})[d.kod];
             if (!r || (r.yukleniyor && !r.dizin)) return '<div class="kt-alt">resimler aranıyor…</div>';
             if (r.hata) return '<div class="kt-alt"><b class="kt-neg">HATA</b> ' + esc(r.hata) + '</div>';
-            var dz = r.dizin || {}, o = _ks.onizleme;
+            var dz = r.dizin || {}, o = _ks.onizleme, kl = r.klasorler || [];
             var satir = function (x) {
                 var secili = o && o.id === x.id;
                 return '<div class="kt-sat kt-rs' + (secili ? ' secili' : '') + '">' +
@@ -11207,20 +11222,25 @@ window.__I18N_SOZLUK__ = {
             };
             var tam = r.tam || [], benzer = r.benzer || [];
             var h = '';
-            if (dz.hata) h += '<div class="kt-alt"><b class="kt-neg">' + esc(dz.hata) + '</b></div>';
+            if (r.hata) h += '<div class="kt-alt"><b class="kt-neg">' + esc(r.hata) + '</b></div>';
             if (!tam.length && !benzer.length) {
-                h += '<div class="kt-alt">' + (dz.calisiyor && !dz.ts ? 'dizin ilk kez kuruluyor (birkaç dakika) — bitince resimler burada görünür' : 'bu kod için teknik resim yok') + '</div>';
+                h += '<div class="kt-alt">' + (r.yukleniyor ? 'aranıyor…' : (kl.length ? 'bu kod için teknik resim yok' : 'bu kodun resim klasörü bilinmiyor')) + '</div>';
             } else {
                 h += '<div class="kt-y kt-grup">' + (tam.length ? 'Disegno articolo' : 'Kodun kendi resmi yok — aynı taban kodun varyantları') + '</div>' + tam.map(satir).join('');
                 if (benzer.length) h += (tam.length ? '<div class="kt-y kt-grup">Varianti ' + esc(r.taban || '') + '…</div>' : '') + benzer.map(satir).join('');
             }
-            h += '<div class="kt-alt">' + (dz.calisiyor ? 'dizin yenileniyor · ' + ksNo(dz.taranan || 0) + ' dosya tarandı'
-                : (dz.ts ? (ksNo(dz.sayi) || '0') + ' dosya · dizin ' + ksTarihKisa(dz.ts.slice(0, 10)) + ' ' + dz.ts.slice(11, 16) : 'dizin henüz kurulmadı')) + '</div>' +
-                '<div class="kt-tus"><button type="button" onclick="ksDizinYenile()"' + (dz.calisiyor ? ' disabled' : '') + '>F5=Dizini yenile</button>' +
+            h += '<div class="kt-alt">aranan: ' + (kl.length ? esc(kl.join(' · ')) : '—') +
+                (r.sure_ms >= 100 ? ' · ' + (r.sure_ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' sn' : '') + '</div>' +
+                '<div class="kt-tus"><button type="button" onclick="ksResimYukle(true)"' + (r.yukleniyor ? ' disabled' : '') + '>F5=Yeniden ara</button>' +
                 (o ? '<button type="button" onclick="ksOnizlemeKapat()">F12=Resmi kapat</button>' : '') + '</div>';
             if (panelAdmin()) {
                 h += '<details class="kt-ayar"><summary>Resim klasörü (yönetici)</summary><textarea id="ks-kok" rows="2" spellcheck="false">' + esc((r.kokler || []).join('\n')) + '</textarea>' +
-                    '<div class="kt-tus"><button type="button" onclick="ksDizinYenile(true)">Kaydet ve dizini kur</button></div>' +
+                    '<div class="kt-tus"><button type="button" onclick="ksDizinYenile(true)">Kaydet</button>' +
+                    '<button type="button" onclick="ksDizinYenile()"' + (dz.calisiyor ? ' disabled' : '') + '>Tüm arşivi dizinle</button></div>' +
+                    '<div class="kt-alt">Resim, kodun kendi klasöründe aranır (94.LTK → Cavi/94/94.LTK, 10.300 → Minuterie/300); tüm arşiv taranmaz.</div>' +
+                    '<div class="kt-alt">Tüm arşiv dizini yalnız kuralın bilmediği klasörler için yedektir: ' + (dz.calisiyor ? 'dizinleniyor · ' + ksNo(dz.taranan || 0) + ' dosya'
+                        : (dz.ts ? ksTarihKisa(dz.ts.slice(0, 10)) + ' ' + dz.ts.slice(11, 16) + ' · ' + (ksNo(dz.sayi) || '0') + ' dosya' : 'hiç kurulmadı')) + '</div>' +
+                    (dz.hata ? '<div class="kt-alt">' + esc(dz.hata) + '</div>' : '') +
                     '<div class="kt-alt">Her satıra bir klasör. Sunucu servisi paylaşımı bu yoldan görmeli: eşlenmiş sürücü harfi (Z:) değil, \\\\sunucu\\paylaşım biçimi.</div></details>';
             }
             return h;

@@ -3,14 +3,18 @@
 
 "Ekteki resim dosyalarından teknik resim bakmam gerekebiliyor. Modüle teknik resim kontrolü
 de ekleyelim." Resimler CAD paylaşımında, kod adıyla: \\\\192.168.1.17\\pccad\\CADAS400\\
-Minuterie\\300\\10.300.1845.pdf, gruppi_completi\\10.300.2452G.pdf, Cavi\\94\\94.LTK.685.pdf …
-(2026-12-15 ölçümü: 255 klasör, 54.377 dosya, %99 PDF; laptoptan tam tarama ~190 sn).
+Minuterie\\300\\10.300.1845.pdf, Cavi\\94\\94.LTK\\94.LTK.526.pdf …
 
-Her sorguda paylaşımı taramak yavaş olduğundan dosya adları YEREL DİZİNE (teknik_resim tablosu)
-yazılır; arama dizinden, dosya yalnız açılırken paylaşımdan okunur. Dizin 20 saatten eskiyse
-ilk sorguda arka planda kendiliğinden yenilenir (panelde '🔄 Dizini yenile' de var).
-Kökler oto_config 'teknik_resim.kokler'den (sunucudaki servis hesabı paylaşımı farklı bir
-yoldan görüyorsa panelden değiştirilir). Dosya YOLU istemciden alınmaz: yalnız dizindeki id."""
+HEDEFLİ ARAMA (kullanıcı 2026-12-15: "LTK'lı kodun resmini LTK klasöründe arasın … her kod
+sorgusunda bütün klasörü baştan taramasın"): kodun klasörü KURALDAN bulunur — CAD programındaki
+klasör listesi gibi (94.LTK.* → Cavi/94/94.LTK, 10.300.* → Minuterie/300, 10.801.3200 →
+Minuterie/801/32) — ve YALNIZ o klasörlerde Windows'a '{kod}*' deseniyle sorulur; süzmeyi paylaşım
+sunucusu yapar, klasör listelenmez (ölçüm: 130-200'ü listelemek 30 sn, desenle sormak 0,2-0,8 sn).
+Sonuç 10 dk önbellekte. Bulunan dosyalar teknik_resim tablosuna yazılır (görüntüleme id ile).
+
+TÜM ARŞİV DİZİNİ (yedek): 54 bin dosyanın tamamı yalnız yönetici isteyince taranır (sorgu
+asla tetiklemez); kuralın bilmediği klasörlerdeki resimler ve kod öneki → klasör öğrenmesi için.
+Dosya YOLU istemciden alınmaz: yalnız tablodaki id."""
 import ctypes
 import getpass
 import json
@@ -19,6 +23,7 @@ import re
 import sqlite3
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from ctypes import wintypes
 from datetime import datetime
 
@@ -29,8 +34,23 @@ MIME = dict(TARAYICIDA, **{'.tif': 'image/tiff', '.tiff': 'image/tiff'})
 # Eski / arşiv kopyaları listede sona
 ESKI = re.compile(r'(?i)(^|[\\/])(old|archivio|provvisori|vecchi[oa]?|obsolet[oie]?)([\\/ ._-]|$)')
 META_ANAHTAR = 'teknik_resim_dizin'
-YENILE_SAAT = 20
-HATA_TEKRAR_DK = 10          # son tarama başarısızsa (paylaşıma girilemedi) bu kadar dakikada bir yeniden dener
+CANLI_TTL = 600              # aynı klasör + desen 10 dk önbellekten (F5=Yeniden ara atlar)
+KLASOR_TTL = 6 * 3600        # 'klasör yok' ve Minuterie alt klasör listesi önbelleği
+# Kuralın genel kalıba uymayan önekleri (2026-12-15 dizininden: TUBI FRENO = 92.BH …)
+OZEL_KLASOR = {
+    '92.BH': ('TUBI FRENO', 'UNBRANDED BRAKE HOSES'),
+    '92.BC': ('Pinze freno',),
+    '92.LG': ('LEVE CAMBIO',),
+    '92.EB': ('EPB AM',),
+    '94.KIT': ('Kit',), '10.KIT': ('Kit',),
+    '10.K00': ('Minuterie/CKM',),
+    '93.JD': ('Cavi/93.JD.PROVVISORI',),
+}
+CAVI_AILELERI = ('91', '92', '93', '94', '95', '99')
+ELEKTRONIK = {'CON', 'RES', 'PCB', 'PCBA', 'TRM', 'CAP'}       # → Minuterie/Electronic Parts
+MINUTERIE_VARSAYILAN = ('10.010.000', '100-120', '1000-2000', '130-200', '300', '3000-5000', '6000',
+                        '701', '702', '703', '704', '801', '802', '803', '804', 'BTN', 'CBL', 'CKM',
+                        'DTC-DTN', 'EPB', 'SNR', 'TK')
 
 # PAYLAŞIM KİMLİĞİ (2026-12-15): sunucuda cofle-app LocalSystem çalışır; CAD paylaşımı ise etki alanı
 # hesabı ister (laptop Z:'yi 'coflenew\...' kayıtlı kimliğiyle açıyor) → servis 'Klasöre erişilemiyor'
@@ -171,6 +191,13 @@ def tablo_kur(conn):
         id INTEGER PRIMARY KEY, anahtar TEXT, ad TEXT, yol TEXT, klasor TEXT, uzanti TEXT,
         boyut INTEGER, mtime REAL)""")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_teknik_resim_anahtar ON teknik_resim(anahtar)")
+    # yol tekil: canlı aramada bulunan dosya ile tam tarama aynı satırı günceller → id SABİT kalır
+    # (açık ekrandaki id başka dosyaya dönmesin)
+    try:
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_teknik_resim_yol ON teknik_resim(yol)")
+    except sqlite3.IntegrityError:
+        conn.execute("DELETE FROM teknik_resim WHERE id NOT IN (SELECT MIN(id) FROM teknik_resim GROUP BY yol)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_teknik_resim_yol ON teknik_resim(yol)")
 
 
 def meta(conn):
@@ -187,13 +214,291 @@ def durum(conn):
             'basladi': _durum['basladi']}
 
 
+# ══ HEDEFLİ (CANLI) ARAMA ══════════════════════════════════════════════════════
+_k32 = None
+_GECERSIZ = wintypes.HANDLE(-1).value
+_havuz = ThreadPoolExecutor(max_workers=8, thread_name_prefix='teknik-resim')
+_onbellek = {}               # (klasör yolu küçük harf, desen) → (ts, rc, [(ad, boyut, mtime)])
+_yok = {}                    # klasör yolu küçük harf → ts (klasör yok)
+_alt = {}                    # klasör yolu küçük harf → (ts, [alt klasör adı])
+_kok_ok = {}                 # kök → ts (erişim doğrulandı)
+_ucusta = {}                 # (klasör, desen) → Future (aynı soru iki kez gitmesin)
+_ucus_kilit = threading.Lock()
+
+
+def _kernel32():
+    global _k32
+    if _k32 is None:
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.FindFirstFileExW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(wintypes.WIN32_FIND_DATAW),
+                                       ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.FindFirstFileExW.restype = wintypes.HANDLE
+        k.FindNextFileW.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.WIN32_FIND_DATAW)]
+        k.FindNextFileW.restype = wintypes.BOOL
+        k.FindClose.argtypes = [wintypes.HANDLE]
+        _k32 = k
+    return _k32
+
+
+def desen_ara(klasor, desen):
+    """(rc, [(ad, boyut, mtime)]) — FindFirstFileEx: '*' süzmesini paylaşım sunucusu yapar, klasörün
+    tamamı gelmez. rc: 0 bulundu · 2 eşleşen yok · 3 klasör yok · diğer = Windows hatası (erişim …)."""
+    k = _kernel32()
+    fd = wintypes.WIN32_FIND_DATAW()
+    # FindExInfoBasic (kısa ad yok) + FIND_FIRST_EX_LARGE_FETCH
+    h = k.FindFirstFileExW(os.path.join(klasor, desen), 1, ctypes.byref(fd), 0, None, 2)
+    if h is None or h == _GECERSIZ:
+        return ctypes.get_last_error(), []
+    out = []
+    try:
+        while True:
+            if not fd.dwFileAttributes & 0x10:                       # klasörleri atla
+                ft = (fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime
+                out.append((fd.cFileName, (fd.nFileSizeHigh << 32) | fd.nFileSizeLow,
+                            ft / 1e7 - 11644473600 if ft else 0.0))
+            if not k.FindNextFileW(h, ctypes.byref(fd)):
+                break
+    finally:
+        k.FindClose(h)
+    return 0, out
+
+
+def _sor(yol, desen):
+    rc, liste = desen_ara(yol, desen)
+    simdi = time.time()
+    if rc == 18:                                                     # ERROR_NO_MORE_FILES
+        rc = 2
+    if rc == 3:
+        _yok[yol.lower()] = simdi
+    if rc in (0, 2, 3):                                              # erişim hataları önbelleğe girmez
+        _onbellek[(yol.lower(), desen)] = (simdi, rc, liste)
+    return rc, liste
+
+
+def _gonder(yol, desen, zorla):
+    """Klasör + desen sorusu (Future). Önbellekte varsa hemen; aynı soru yoldaysa onu bekler."""
+    a = (yol.lower(), desen)
+    with _ucus_kilit:
+        if not zorla:
+            simdi = time.time()
+            y = _yok.get(a[0])
+            o = _onbellek.get(a)
+            if (y and simdi - y < KLASOR_TTL) or (o and simdi - o[0] < CANLI_TTL):
+                f = Future()
+                f.set_result((3, []) if (y and simdi - y < KLASOR_TTL) else (o[1], o[2]))
+                return f
+        f = _ucusta.get(a)
+        if f is None:
+            f = _havuz.submit(_sor, yol, desen)
+            _ucusta[a] = f
+            f.add_done_callback(lambda _f, a=a: _ucusta.pop(a, None))
+        return f
+
+
+def _kok_hazir(kok):
+    t = _kok_ok.get(kok)
+    if t and time.time() - t < 300:
+        return True, ''
+    acik, neden = erisim_sagla(kok)
+    if acik:
+        _kok_ok[kok] = time.time()
+    return acik, neden
+
+
+def _minuterie_adlari(kok):
+    """Minuterie alt klasörleri (yalnız klasör içerir → listelemesi hızlı); 6 saat önbellek."""
+    yol = os.path.join(kok, 'Minuterie')
+    o = _alt.get(yol.lower())
+    if o and time.time() - o[0] < KLASOR_TTL:
+        return o[1]
+    try:
+        with os.scandir(yol) as it:
+            adlar = sorted(e.name for e in it if e.is_dir(follow_symlinks=False))
+    except OSError:
+        return list(MINUTERIE_VARSAYILAN)
+    _alt[yol.lower()] = (time.time(), adlar)
+    return adlar
+
+
+def _minuterie_eslesen(b, adlar):
+    """10.{b}.* hangi Minuterie klasöründe: 300 → '300', 130/150/200 → '130-200', 001 → '1000-2000'
+    (baştaki 0 = bin: 003 → 3000-5000), 010 → '10.010.000', DTC → 'DTC-DTN', TK0501 → 'TK'."""
+    b = b.upper()
+    if b in ELEKTRONIK:
+        return ['Electronic Parts']
+    sayi = None
+    if b.isdigit():
+        sayi = int(b) * 1000 if (len(b) == 3 and b[0] == '0') else int(b)
+    out = []
+    for ad in adlar:
+        u = ad.upper()
+        parca = u.split('-')
+        if u.startswith('10.' + b + '.') or b in parca:
+            out.append(ad)
+        elif sayi and len(parca) <= 2 and all(p.isdigit() for p in parca) and int(parca[0]) <= sayi <= int(parca[-1]):
+            out.append(ad)
+        elif not b.isdigit() and u.isalpha() and b.startswith(u) and b[len(u):].isdigit():
+            out.append(ad)
+    return out
+
+
+def hedef_klasorler(kod, minuterie=None, arsiv=True):
+    """Kodun resminin bulunacağı klasörler (köke göre, '/' ayraçlı), öncelik sırasıyla.
+    94.LTK.526 → Cavi/94/94.LTK, Cavi/94 (+ Old/94) · 10.801.3200 → Minuterie/801/32, Minuterie/801,
+    gruppi_completi (+ Minuterie/801/OLD, Old/Minuterie, Old/Gruppi)."""
+    p = str(kod or '').upper().replace(' ', '').split('.')
+    if len(p) < 2 or not p[0] or not p[1]:
+        return []
+    a, b, c = p[0], p[1], (p[2] if len(p) > 2 else '')
+    out = list(OZEL_KLASOR.get(f'{a}.{b}', ()))
+    eski = []
+    if a == '10':
+        for ad in _minuterie_eslesen(b, minuterie or MINUTERIE_VARSAYILAN):
+            if ad.isdigit() and c[:2].isdigit():
+                out.append(f'Minuterie/{ad}/{c[:2]}')             # 801/32 gibi alt bölüm (yoksa 6 saat sorulmaz)
+            out.append(f'Minuterie/{ad}')
+            eski.append(f'Minuterie/{ad}/OLD')
+        out.append('gruppi_completi')
+        eski += ['Old/Minuterie', 'Old/Gruppi']
+    elif a in CAVI_AILELERI:
+        out += [f'Cavi/{a}/{a}.{b}', f'Cavi/{a}']
+        eski.append(f'Old/{a}')
+    if arsiv:
+        out += eski
+    tekil = []
+    for k in out:
+        if k not in tekil:
+            tekil.append(k)
+    return tekil
+
+
+def ogrenilmis_klasorler(conn, kod, en_fazla=3):
+    """Dizinde (tam tarama ya da önceki canlı aramalar) bu önekin resimleri en çok hangi klasörde."""
+    p = str(kod or '').upper().split('.')
+    if len(p) < 2:
+        return []
+    on = p[0] + '.' + p[1] + '.'
+    try:
+        rows = conn.execute("SELECT klasor, COUNT(*) FROM teknik_resim WHERE anahtar>=? AND anahtar<? "
+                            "GROUP BY klasor ORDER BY 2 DESC LIMIT 8", (on, on + '￿')).fetchall()
+    except sqlite3.Error:
+        return []
+    return [r[0] for r in rows if r[0] and r[1] >= 2 and not ESKI.search(r[0])][:en_fazla]
+
+
+def _canli_is(kodlar, kokler, arsiv, zorla, ek, sonuc):
+    """Her kod için klasörlerine '{taban}*' sorusu (paralel). sonuc[kod] = {satirlar, klasorler, hata}."""
+    hatalar_kok = []
+    isler = []                                       # (kod, kok, rel, Future)
+    for kok in (kokler or VARSAYILAN_KOKLER):
+        acik, neden = _kok_hazir(kok)
+        if not acik:
+            hatalar_kok.append(f'Klasöre erişilemiyor: {kok} — {neden}')
+            continue
+        mn = None
+        for kod in kodlar:
+            t = taban(kod)
+            if not t or re.search(r'[\\/:*?"<>|]', t) or '..' in t:
+                continue
+            if kod.startswith('10.') and mn is None:
+                mn = _minuterie_adlari(kok)
+            hedef = hedef_klasorler(kod, mn, arsiv)
+            hedef += [k for k in (ek.get(kod) or ()) if k not in hedef]
+            for rel in hedef:
+                isler.append((kod, kok, rel, _gonder(os.path.join(kok, *rel.split('/')), t + '*', zorla)))
+    yeni = {kod: {'satirlar': [], 'klasorler': [], 'aranan': [], 'hata': []} for kod in kodlar}
+    for kod, kok, rel, f in isler:
+        try:
+            rc, liste = f.result(timeout=60)
+        except Exception as ex:
+            yeni[kod]['hata'].append(f'{rel}: {ex}')
+            continue
+        if rc == 3:
+            continue
+        yeni[kod]['klasorler'].append(rel)
+        if rc not in (0, 2):
+            yeni[kod]['hata'].append(f'{rel}: {ctypes.FormatError(rc).strip()} ({rc})')
+            _kok_ok.pop(kok, None)                   # bağlantı düşmüş olabilir → sonra yeniden bağlan
+            continue
+        yol_k = os.path.join(kok, *rel.split('/'))
+        yeni[kod]['aranan'].append(yol_k)
+        for ad, boyut, mtime in liste:
+            uz = os.path.splitext(ad)[1].lower()
+            if uz in UZANTILAR:
+                yeni[kod]['satirlar'].append((anahtar(ad), ad, os.path.join(yol_k, ad), rel, uz, int(boyut), float(mtime)))
+    for kod, v in yeni.items():
+        sonuc[kod] = {'satirlar': v['satirlar'], 'klasorler': v['klasorler'], 'aranan': v['aranan'],
+                      'hata': ' · '.join(hatalar_kok + v['hata'][:3])}
+
+
+def canli_bul(kodlar, kokler=None, arsiv=True, zorla=False, ek=None, butce=25):
+    """{kod: {satirlar, klasorler, hata}}. butce sn içinde bitmeyen sorular arka planda sürer ve
+    önbelleği doldurur (bir sonraki açılışta hazır); o kodlar 'hata: zaman aşımı' ile döner."""
+    kodlar = [str(k or '').upper().replace(' ', '') for k in kodlar if k]
+    sonuc = {}
+    th = threading.Thread(target=_canli_is, args=(kodlar, kokler, arsiv, zorla, ek or {}, sonuc),
+                          daemon=True, name='teknik-resim-ara')
+    th.start()
+    th.join(butce)
+    out = dict(sonuc)
+    for kod in kodlar:
+        if kod not in out:
+            out[kod] = {'satirlar': [], 'klasorler': [], 'aranan': [], 'zaman_asimi': True,
+                        'hata': 'CAD klasörü geç yanıt verdi — F5 ile yeniden deneyin'}
+    return out
+
+
+def on_isit(kod, kokler=None):
+    """Ana sorgu AS400'ü beklerken kodun klasörlerine sorar (sonuç önbelleğe; beklenmez)."""
+    kod = str(kod or '').upper().replace(' ', '')
+    if kod:
+        threading.Thread(target=_canli_is, args=([kod], kokler, True, False, {}, {}),
+                         daemon=True, name='teknik-resim-on').start()
+
+
+def _kaydet(conn, satirlar, aranan=()):
+    """Canlı bulunanları tabloya yazar (id için). aranan = [(klasör yolu, taban)] başarıyla sorulan
+    klasörler: orada artık OLMAYAN eski satırlar silinir (dosya kaldırıldıysa listede kalmasın)."""
+    degisti = False
+    for s in satirlar:
+        r = conn.execute("SELECT id, ad, boyut, mtime FROM teknik_resim WHERE yol=?", (s[2],)).fetchone()
+        if r is None:
+            conn.execute("INSERT INTO teknik_resim (anahtar, ad, yol, klasor, uzanti, boyut, mtime) VALUES (?,?,?,?,?,?,?)", s)
+            degisti = True
+        elif (r[1], r[2], r[3]) != (s[1], s[5], s[6]):
+            conn.execute("UPDATE teknik_resim SET anahtar=?, ad=?, klasor=?, uzanti=?, boyut=?, mtime=? WHERE id=?",
+                         (s[0], s[1], s[3], s[4], s[5], s[6], r[0]))
+            degisti = True
+    bulunan = {s[2] for s in satirlar}
+    for yol_k, t in aranan:
+        on = yol_k.rstrip('\\') + '\\'
+        for rid, yol in conn.execute("SELECT id, yol FROM teknik_resim WHERE anahtar>=? AND anahtar<? AND substr(yol, 1, ?)=?",
+                                     (t, t + '￿', len(on), on)).fetchall():
+            if yol not in bulunan and '\\' not in yol[len(on):]:
+                conn.execute("DELETE FROM teknik_resim WHERE id=?", (rid,))
+                degisti = True
+    if degisti:
+        conn.commit()
+
+
+def _canli_uygula(conn, sonuc):
+    tum, aranan = [], []
+    for kod, v in sonuc.items():
+        tum += v['satirlar']
+        aranan += [(y, taban(kod)) for y in v.get('aranan') or ()]
+    # bir hata / zaman aşımı varsa silme yapılmaz (eksik cevap 'dosya kaldırıldı' sanılmasın)
+    _kaydet(conn, tum, [] if any(v['hata'] for v in sonuc.values()) else aranan)
+
+
+# ══ TÜM ARŞİV DİZİNİ (yalnız yönetici isteyince) ═══════════════════════════════
 def _tara(kokler):
-    """[(anahtar, ad, yol, klasor, uzanti, boyut, mtime)], [hata]. Klasör = köke göre göreli yol."""
-    satirlar, hatalar = [], []
+    """[(anahtar, ad, yol, klasor, uzanti, boyut, mtime)], [hata], [okunamayan klasör]."""
+    satirlar, hatalar, okunamayan = [], [], []
     for kok in kokler:
         acik, neden = erisim_sagla(kok)
         if not acik:
             hatalar.append(f'Klasöre erişilemiyor: {kok} — {neden}')
+            okunamayan.append(kok)
             continue
         _durum['kok'] = kok
         yigin = [kok]
@@ -218,26 +523,33 @@ def _tara(kokler):
                             continue
             except OSError as ex:
                 hatalar.append(f'{d}: {ex}')
-    return satirlar, hatalar
+                okunamayan.append(d)
+    return satirlar, hatalar, okunamayan
 
 
 def yenile(db_yolu, kokler):
-    """Dizini baştan kurar (aynı anda tek koşu). Tarama bitmeden eski dizin kullanılmaya devam eder;
-    hiçbir kök okunamazsa eski dizin SİLİNMEZ."""
+    """Tüm arşivi tarar (aynı anda tek koşu). Satırlar yola göre güncellenir (id sabit); taramada
+    görülmeyen satır yalnız okunabilen klasörlerdeyse silinir; hiçbir kök okunamazsa dizin kalır."""
     if not _kilit.acquire(blocking=False):
         return False
     t0 = time.time()
     _durum.update(calisiyor=True, basladi=datetime.now().strftime('%Y-%m-%d %H:%M:%S'), taranan=0)
     try:
         kokler = [k for k in (kokler or VARSAYILAN_KOKLER) if str(k).strip()]
-        satirlar, hatalar = _tara(kokler)
+        satirlar, hatalar, okunamayan = _tara(kokler)
         conn = sqlite3.connect(db_yolu, timeout=60)
         try:
             tablo_kur(conn)
-            if satirlar:                   # hiç dosya okunamadıysa (kök erişilemez) eski dizin kalır
-                conn.execute("DELETE FROM teknik_resim")
-                conn.executemany("INSERT INTO teknik_resim (anahtar, ad, yol, klasor, uzanti, boyut, mtime) "
-                                 "VALUES (?,?,?,?,?,?,?)", satirlar)
+            if satirlar:
+                conn.executemany(
+                    "INSERT INTO teknik_resim (anahtar, ad, yol, klasor, uzanti, boyut, mtime) VALUES (?,?,?,?,?,?,?) "
+                    "ON CONFLICT(yol) DO UPDATE SET anahtar=excluded.anahtar, ad=excluded.ad, klasor=excluded.klasor, "
+                    "uzanti=excluded.uzanti, boyut=excluded.boyut, mtime=excluded.mtime", satirlar)
+                gorulen = {s[2] for s in satirlar}
+                engel = tuple(o.rstrip('\\') + '\\' for o in okunamayan)
+                sil = [(rid,) for rid, yol in conn.execute("SELECT id, yol FROM teknik_resim")
+                       if yol not in gorulen and not yol.startswith(engel)]
+                conn.executemany("DELETE FROM teknik_resim WHERE id=?", sil)
             m = {'ts': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'kokler': kokler,
                  'sayi': conn.execute("SELECT COUNT(*) FROM teknik_resim").fetchone()[0],
                  'sure_sn': round(time.time() - t0, 1), 'hata': ' · '.join(hatalar[:3]),
@@ -260,20 +572,7 @@ def arka_planda_yenile(db_yolu, kokler):
     return True
 
 
-def gerekirse_yenile(conn, db_yolu, kokler):
-    """Dizin hiç yoksa ya da YENILE_SAAT'ten eskiyse (ya da kökler değiştiyse) arka planda yeniler."""
-    m = meta(conn)
-    try:
-        yas = (datetime.now() - datetime.strptime(m.get('ts', ''), '%Y-%m-%d %H:%M:%S')).total_seconds() / 3600
-    except ValueError:
-        yas = None
-    if yas is None or yas >= YENILE_SAAT or list(m.get('kokler') or []) != list(kokler):
-        return arka_planda_yenile(db_yolu, kokler)
-    if not m.get('basarili') and yas * 60 >= HATA_TEKRAR_DK:      # paylaşıma girilemediyse sık dene
-        return arka_planda_yenile(db_yolu, kokler)
-    return False
-
-
+# ══ ARAMA / SUNUM ══════════════════════════════════════════════════════════════
 def _satir(r):
     yol_k = (r['klasor'] or '')
     return {'id': r['id'], 'ad': r['ad'], 'klasor': yol_k, 'uzanti': r['uzanti'], 'boyut': r['boyut'],
@@ -285,19 +584,13 @@ def _sira(x):
     return (x['eski'], not x['tarayicida'], -(datetime.strptime(x['tarih'], '%Y-%m-%d').timestamp() if x['tarih'] else 0), x['ad'])
 
 
-def ara(conn, kod, limit=30):
-    """{'tam': [...], 'benzer': [...]} — tam = dosya adı kodun kendisi; benzer = aynı taban kodun
-    varyantları (10.300.1845 / 1845A / 1845G …). Güncel klasör, tarayıcıda açılan, yeni dosya önce."""
-    tablo_kur(conn)
-    kod = str(kod or '').upper().replace(' ', '')
-    if not kod:
-        return {'tam': [], 'benzer': []}
+def _tablodan(conn, kod, limit):
     conn.row_factory = sqlite3.Row
     tam = [_satir(r) for r in conn.execute("SELECT * FROM teknik_resim WHERE anahtar=?", (kod,))]
     t = taban(kod)
     benzer = []
     for r in conn.execute("SELECT * FROM teknik_resim WHERE anahtar>=? AND anahtar<? AND anahtar<>? LIMIT 400",
-                          (t, t + '\uffff', kod)):
+                          (t, t + '￿', kod)):
         kalan = r['anahtar'][len(t):]
         # 10.300.184 tabanı 10.300.1845'i getirmesin: kalan rakam / nokta ile başlamamalı
         if kalan and (kalan[0].isdigit() or kalan[0] == '.'):
@@ -306,8 +599,25 @@ def ara(conn, kod, limit=30):
     return {'tam': sorted(tam, key=_sira)[:limit], 'benzer': sorted(benzer, key=lambda x: (x['ad'].upper(),) + _sira(x)[:2])[:limit]}
 
 
+def ara(conn, kod, kokler=None, zorla=False, butce=25, limit=30):
+    """{'tam', 'benzer', 'klasorler', 'hata'} — önce kodun klasörlerinde canlı arar (kural + dizinden
+    öğrenilen klasörler), bulunanları tabloya yazar; sonuç tablodan (tam arşiv dizini de dahil).
+    tam = dosya adı kodun kendisi; benzer = aynı taban kodun varyantları (1845 / 1845A / 1845G …)."""
+    tablo_kur(conn)
+    kod = str(kod or '').upper().replace(' ', '')
+    if not kod:
+        return {'tam': [], 'benzer': [], 'klasorler': [], 'hata': ''}
+    # kuralın bilmediği önek (20.*, 07.* …) → tam arşiv dizininden öğrenilen klasörlerde sor
+    ek = [] if hedef_klasorler(kod, arsiv=False) else ogrenilmis_klasorler(conn, kod)
+    c = canli_bul([kod], kokler, arsiv=True, zorla=zorla, ek={kod: ek}, butce=butce)
+    _canli_uygula(conn, c)
+    sonuc = _tablodan(conn, kod, limit)
+    sonuc.update(klasorler=c[kod]['klasorler'], hata=c[kod]['hata'])
+    return sonuc
+
+
 def resimli(conn, kodlar):
-    """Tam adıyla resmi olan kodlar (alt parça listesinde 📐 işareti için)."""
+    """Tam adıyla resmi olan kodlar — yalnız tablodan (paylaşıma gidilmez)."""
     tablo_kur(conn)
     kodlar = sorted({str(k or '').upper().replace(' ', '') for k in kodlar if k})
     out = set()
@@ -318,8 +628,17 @@ def resimli(conn, kodlar):
     return out
 
 
+def canli_resimli(conn, kodlar, kokler=None, butce=12):
+    """Alt parçaların resmi var mı — her parçanın kendi klasöründe canlı (arşiv klasörleri hariç)."""
+    tablo_kur(conn)
+    kodlar = sorted({str(k or '').upper().replace(' ', '') for k in kodlar if k})
+    if kodlar:
+        _canli_uygula(conn, canli_bul(kodlar, kokler, arsiv=False, butce=butce))
+    return resimli(conn, kodlar)
+
+
 def dosya(conn, rid, kokler):
-    """(yol, ad, uzantı) — yalnız dizinde olan ve tanımlı köklerden birinin altındaki dosya."""
+    """(yol, ad, uzantı) — yalnız tabloda olan ve tanımlı köklerden birinin altındaki dosya."""
     tablo_kur(conn)
     r = conn.execute("SELECT yol, ad, uzanti FROM teknik_resim WHERE id=?", (int(rid),)).fetchone()
     if not r:

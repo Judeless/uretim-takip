@@ -5,7 +5,7 @@ Sunucuda cofle-app LocalSystem olarak çalışır; \\\\192.168.1.17\\pccad ise e
 Bu betik kullanıcı adı + şifreyi SORAR (ekranda görünmez), önce paylaşıma gerçekten bağlanarak
 dener, başarılıysa data\\cad_kimlik.dat'a MAKİNE kapsamlı DPAPI ile şifreli yazar (yalnız bu
 sunucu çözer) ve dosyayı yalnız SYSTEM + Yöneticiler okuyabilecek şekilde kilitler.
-Uygulama yeniden başlatma istemez: panelde R=Resim → F5=Dizini yenile (ya da 10 dk içinde kendisi)."""
+Uygulama yeniden başlatma istemez: panelde Kod Sorgu › R=Resim hemen kodun klasöründe arar."""
 import getpass
 import json
 import os
@@ -66,7 +66,7 @@ def main():
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             print()
             print('  [OK] Bağlantı başarılı, kimlik şifreli kaydedildi:', TR.KIMLIK_DOSYA)
-            print('  Panelde Kod Sorgu › R=Resim › F5=Dizini yenile (ilk tarama birkaç dakika sürer).')
+            print('  Panelde Kod Sorgu › R=Resim açın (bir önceki hata ekranı için F5=Yeniden ara).')
             return 0
         if hepsi:
             print('  [HATA] Bağlanıldı ama klasör açılmadı:', ', '.join(k for k in kl if k not in acik))

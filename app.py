@@ -15861,6 +15861,11 @@ def kod_sorgu_api():
         kural = forge_bolum if forge_bolum in ('kaynak', 'metal') else 'montaj'
     pf = KP_PROFILLER[kural]
     _ref, sayilan, gosterilen = _kp_depolar(pf)
+    try:                                   # 📐 AS400 beklenirken kodun resim klasörüne sorulur (önbelleğe)
+        import teknik_resim as TR
+        TR.on_isit(kod, _tr_kokler())
+    except Exception:
+        pass
     try:
         cn = kp.erp_baglan()
     except Exception as e:
@@ -15884,13 +15889,13 @@ def kod_sorgu_api():
     if not sonuc.get('bulundu'):
         sonuc['oneriler'] = KS.oneriler(conn, kod, 8)
     else:
-        # 📐 Teknik resim (yerel dizinden — paylaşıma gidilmez): kodun ve alt parçaların resmi var mı
+        # 📐 Teknik resim: kodun KENDİ klasöründe (ön ısıtma çoğu zaman bitmiş olur; en çok 3 sn beklenir).
+        # Alt parçaların R işareti önce tablodan; canlı kontrol panelden ayrı istekle (/resimli).
         try:
             import teknik_resim as TR
-            r_ = TR.ara(conn, kod)
+            r_ = TR.ara(conn, kod, _tr_kokler(), butce=3)
             sonuc['resim'] = {'tam': len(r_['tam']), 'benzer': len(r_['benzer'])}
             sonuc['resimli'] = sorted(TR.resimli(conn, [p['kod'] for p in (sonuc.get('agac') or {}).get('parcalar') or []]))
-            TR.gerekirse_yenile(conn, _tr_db_yolu(), _tr_kokler())
         except Exception as e:
             sonuc['resim'] = {'tam': 0, 'benzer': 0, 'hata': str(e)}
     return jsonify(sonuc)
@@ -15944,15 +15949,32 @@ def _tr_db_yolu():
 @app.route('/api/as400/kod_sorgu/resim', methods=['GET'])
 @_kod_sorgu_yetki
 def kod_sorgu_resim():
-    """?kod= → {tam, benzer, dizin}. Dizin yoksa / eskiyse arka planda yenilenmeye başlar."""
+    """?kod=[&yenile=1] → {tam, benzer, klasorler, hata, dizin}. Kodun KENDİ klasörlerinde arar
+    (94.LTK.* → Cavi/94/94.LTK …); tüm arşiv taranmaz (kullanıcı 2026-12-15). yenile=1 önbelleği atlar."""
     import teknik_resim as TR
     import kod_sorgu as KS
+    import time as _t
     conn = get_db()
     kod = KS.kod_normal(request.args.get('kod'))
-    TR.gerekirse_yenile(conn, _tr_db_yolu(), _tr_kokler())
-    sonuc = TR.ara(conn, kod) if kod else {'tam': [], 'benzer': []}
-    sonuc.update(kod=kod, dizin=TR.durum(conn), kokler=_tr_kokler(), taban=TR.taban(kod))
+    t0 = _t.time()
+    sonuc = TR.ara(conn, kod, _tr_kokler(), zorla=request.args.get('yenile') == '1') if kod \
+        else {'tam': [], 'benzer': [], 'klasorler': [], 'hata': ''}
+    sonuc.update(kod=kod, dizin=TR.durum(conn), kokler=_tr_kokler(), taban=TR.taban(kod),
+                 sure_ms=int((_t.time() - t0) * 1000))
     return jsonify(sonuc)
+
+
+@app.route('/api/as400/kod_sorgu/resimli', methods=['GET'])
+@_kod_sorgu_yetki
+def kod_sorgu_resimli():
+    """?kodlar=a,b,c (en çok 80) → {resimli: [..]} — ağaçtaki parçaların R işareti; her parça kendi
+    klasöründe canlı aranır (ana sorgudan ayrı, ekranı bekletmez)."""
+    import teknik_resim as TR
+    import kod_sorgu as KS
+    kp = _kp_modul()
+    kodlar = [KS.kod_normal(k) for k in (request.args.get('kodlar') or '').split(',')]
+    kodlar = [k for k in kodlar if k and kp.GUVENLI_KOD.match(k)][:80]
+    return jsonify({'resimli': sorted(TR.canli_resimli(get_db(), kodlar, _tr_kokler()))})
 
 
 @app.route('/api/as400/kod_sorgu/resim/<int:rid>', methods=['GET'])
@@ -15975,7 +15997,7 @@ def kod_sorgu_resim_dosya(rid, _ad=None):
 @app.route('/api/as400/kod_sorgu/resim/dizin', methods=['POST'])
 @_kod_sorgu_yetki
 def kod_sorgu_resim_dizin():
-    """🔄 Dizini yenile (herkes) · kökleri değiştir (yalnız admin): {kokler?: [..]}"""
+    """Tüm arşivi dizinle (yedek; sorgular dizini TARAMAZ) · kökleri değiştir (yalnız admin): {kokler?: [..]}"""
     import teknik_resim as TR
     d = request.get_json(silent=True) or {}
     if d.get('kokler') is not None:
