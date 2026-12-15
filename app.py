@@ -15879,11 +15879,114 @@ def kod_sorgu_api():
         except Exception:
             pass
     sonuc['forge_bolum'] = forge_bolum
-    sonuc['kural'] = {'anahtar': kural, 'ad': pf['ad'], 'sayilan': list(sayilan),
-                      'kisit_disi': list(_kp_kisit_disi(pf))}
+    sonuc['kural'] = {'anahtar': kural, 'ad': pf['ad'], 'sayilan': sonuc.get('sayilan') or list(sayilan),
+                      'kisit_disi': list(_kp_kisit_disi(pf)), 'kayip': list(KS.KAYIP_DEPOLAR)}
     if not sonuc.get('bulundu'):
         sonuc['oneriler'] = KS.oneriler(conn, kod, 8)
+    else:
+        # 📐 Teknik resim (yerel dizinden — paylaşıma gidilmez): kodun ve alt parçaların resmi var mı
+        try:
+            import teknik_resim as TR
+            r_ = TR.ara(conn, kod)
+            sonuc['resim'] = {'tam': len(r_['tam']), 'benzer': len(r_['benzer'])}
+            sonuc['resimli'] = sorted(TR.resimli(conn, [p['kod'] for p in (sonuc.get('agac') or {}).get('parcalar') or []]))
+            TR.gerekirse_yenile(conn, _tr_db_yolu(), _tr_kokler())
+        except Exception as e:
+            sonuc['resim'] = {'tam': 0, 'benzer': 0, 'hata': str(e)}
     return jsonify(sonuc)
+
+
+@app.route('/api/as400/kod_sorgu/hareket', methods=['GET'])
+@_kod_sorgu_yetki
+def kod_sorgu_hareket():
+    """3=Hareketler (kullanıcı 2026-12-15): ?kod=&limit=200 — BMMAF0, en yeni önce. Ana sorgudan
+    AYRI: sekme açılınca okunur, ana ekranı yavaşlatmaz."""
+    import kod_sorgu as KS
+    kod = KS.kod_normal(request.args.get('kod'))
+    kp = _kp_modul()
+    if not kp.GUVENLI_KOD.match(kod):
+        return jsonify({'hata': 'Geçersiz kod'}), 400
+    import time as _t
+    try:
+        limit = int(request.args.get('limit') or 200)
+    except ValueError:
+        limit = 200
+    t0 = _t.time()
+    try:
+        cn = kp.erp_baglan()
+    except Exception as e:
+        return jsonify({'hata': f'AS400 bağlantısı kurulamadı: {e}'}), 500
+    try:
+        sonuc = KS.hareketler(cn, kod, limit)
+    except Exception as e:
+        return jsonify({'hata': f'Hareketler okunamadı: {e}'}), 500
+    finally:
+        try:
+            cn.close()
+        except Exception:
+            pass
+    sonuc.update(kod=kod, limit=limit, sure_ms=int((_t.time() - t0) * 1000))
+    return jsonify(sonuc)
+
+
+# ── 📐 TEKNİK RESİM (kullanıcı 2026-12-15; teknik_resim.py) ──
+def _tr_kokler():
+    import teknik_resim as TR
+    v = [str(k).strip() for k in ((_oto_config().get('teknik_resim') or {}).get('kokler') or []) if str(k).strip()]
+    return v or list(TR.VARSAYILAN_KOKLER)
+
+
+def _tr_db_yolu():
+    import database as _db
+    return _db.DB_PATH
+
+
+@app.route('/api/as400/kod_sorgu/resim', methods=['GET'])
+@_kod_sorgu_yetki
+def kod_sorgu_resim():
+    """?kod= → {tam, benzer, dizin}. Dizin yoksa / eskiyse arka planda yenilenmeye başlar."""
+    import teknik_resim as TR
+    import kod_sorgu as KS
+    conn = get_db()
+    kod = KS.kod_normal(request.args.get('kod'))
+    TR.gerekirse_yenile(conn, _tr_db_yolu(), _tr_kokler())
+    sonuc = TR.ara(conn, kod) if kod else {'tam': [], 'benzer': []}
+    sonuc.update(kod=kod, dizin=TR.durum(conn), kokler=_tr_kokler(), taban=TR.taban(kod))
+    return jsonify(sonuc)
+
+
+@app.route('/api/as400/kod_sorgu/resim/<int:rid>', methods=['GET'])
+@app.route('/api/as400/kod_sorgu/resim/<int:rid>/<path:_ad>', methods=['GET'])   # ad yalnız görüntüleyici başlığı için
+@_kod_sorgu_yetki
+def kod_sorgu_resim_dosya(rid, _ad=None):
+    import teknik_resim as TR
+    d = TR.dosya(get_db(), rid, _tr_kokler())
+    if not d:
+        return jsonify({'hata': 'Resim bulunamadı'}), 404
+    yol, ad, uz = d
+    if not os.path.isfile(yol):
+        return jsonify({'hata': 'Dosya artık yerinde değil — dizini yenileyin'}), 404
+    return send_file(yol, mimetype=TR.MIME.get(uz, 'application/octet-stream'),
+                     as_attachment=uz not in TR.TARAYICIDA, download_name=ad, max_age=300)
+
+
+@app.route('/api/as400/kod_sorgu/resim/dizin', methods=['POST'])
+@_kod_sorgu_yetki
+def kod_sorgu_resim_dizin():
+    """🔄 Dizini yenile (herkes) · kökleri değiştir (yalnız admin): {kokler?: [..]}"""
+    import teknik_resim as TR
+    d = request.get_json(silent=True) or {}
+    if d.get('kokler') is not None:
+        if not g.panel_ku.get('admin'):
+            return jsonify({'hata': 'Klasörü yalnız yönetici değiştirir'}), 403
+        kokler = [str(k).strip() for k in (d.get('kokler') or []) if str(k).strip()][:5]
+        if not kokler or any(len(k) > 260 for k in kokler):
+            return jsonify({'hata': 'En az bir klasör yolu yazın'}), 400
+        cfg = _oto_config()
+        cfg.setdefault('teknik_resim', {})['kokler'] = kokler
+        _oto_config_yaz(cfg)
+    basladi = TR.arka_planda_yenile(_tr_db_yolu(), _tr_kokler())
+    return jsonify({'ok': True, 'basladi': basladi, 'dizin': TR.durum(get_db()), 'kokler': _tr_kokler()})
 
 
 # ══ EKSİK ANALİZİ (kullanıcı 2026-11-16) ═══════════════════════════════════════
@@ -17896,6 +17999,8 @@ _OTO_VARSAYILAN = {
     # oturum (2026-12-03): robotun kullandığı PCOMM oturum harfi. Sunucuda A/B asılı
     # kalıp yeni pencereler C/D açılınca panelden değiştirilir (restart gerekmez).
     'transfer_iptal': {'etkin': True, 'saat': '16:45', 'gunler': 60, 'dryrun': False, 'oturum': 'B'},
+    # Kod Sorgu › 📐 Teknik resim (2026-12-15): CAD paylaşımının kök(ler)i — dizin buradan kurulur
+    'teknik_resim':   {'kokler': [r'\\192.168.1.17\pccad\CADAS400']},
     'oto_teyit':      {'etkin': True, 'saat': '17:10', 'gunler': 3},
     # ERKEN TEYİT (2026-08-18, kullanıcı isteği): operatör bir referansı
     # "tamamlandı" işaretleyince gecikme_dk sonra o referansın teyidi gün

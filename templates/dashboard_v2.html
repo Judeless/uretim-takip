@@ -2171,42 +2171,131 @@
                    padding: 9px 0; border-top: 1px solid var(--border); font-size: .82rem; }
         .ks-emir.ilk { border-top: 0; }
         .ks-alt { font-size: .74rem; color: var(--muted); margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
-        /* AS400 ekranı görünümü (2026-10-26) — tema ne olursa olsun siyah zemin, ekrandaki renkler */
-        .ks-term { background: #000; color: #3FD3FF; border-radius: 10px; padding: 12px 14px; margin-top: 12px;
-                   font-family: 'Consolas', 'Lucida Console', 'Courier New', monospace; font-size: 13.5px; line-height: 1.5;
-                   box-shadow: var(--shadow); overflow-x: auto; }
-        @media (max-width: 600px) { .ks-term { font-size: 12px; padding: 10px 10px; } }
-        .ks-term .kt-sat { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: baseline; }
-        .ks-term .kt-ust { justify-content: space-between; }
-        .ks-term .kt-bilgi { margin-top: 6px; }
-        .kt-y { color: #4BE36A; }
-        .kt-b { color: #F2F2F2; }
-        .kt-s { color: #FFE14D; }
-        .kt-p { color: #FF79F2; }
-        .kt-m { color: #3FD3FF; }
-        .kt-kalin { font-weight: 700; font-size: 1.12em; letter-spacing: .02em; }
-        .kt-neg { background: #D8C200; color: #000; font-weight: 400; padding: 0 2px; }
-        .kt-top { background: #FFE14D; color: #000; font-weight: 400; padding: 0 2px; }
-        .kt-tus { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 8px; padding-top: 8px; border-top: 1px solid #1E4A24; }
-        .kt-tus button { background: none; border: 1px solid #1E4A24; color: #3FD3FF; font: inherit; padding: 4px 9px;
-                         min-height: 34px; cursor: pointer; border-radius: 3px; }
-        .kt-tus button.aktif { background: #3FD3FF; color: #000; border-color: #3FD3FF; }
-        .kt-tablo { display: grid; column-gap: 12px; row-gap: 2px; align-items: baseline; white-space: nowrap; }
-        .kt-tablo .bas { color: #4BE36A; border-bottom: 1px dotted #2E7D32; padding-bottom: 2px; margin-bottom: 2px; }
-        .kt-tablo .sag { text-align: right; font-variant-numeric: tabular-nums; }
-        .kt-stok { grid-template-columns: auto repeat(4, minmax(0, 1fr)); }
-        .kt-agac { grid-template-columns: minmax(0, 1fr) 7.5ch 7.5ch 6ch; }
-        .kt-sip { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-        .kt-emir { grid-template-columns: auto auto auto auto auto; }
-        .kt-kes { overflow: hidden; text-overflow: ellipsis; }
-        .kt-parca { padding: 5px 0; border-bottom: 1px dotted #17331A; }
-        .kt-parca.kisit { background: #2B2600; margin: 0 -10px; padding: 5px 10px; }
-        .kt-link { color: #3FD3FF; background: none; border: 0; font: inherit; padding: 0; cursor: pointer; text-align: left;
-                   text-decoration: underline dotted; text-underline-offset: 3px; overflow: hidden; text-overflow: ellipsis; }
-        .kt-alt { color: #9FB3BD; font-size: .88em; white-space: normal; margin-top: 2px; }
-        .kt-durum { margin-top: 10px; padding-top: 6px; border-top: 1px solid #1E4A24; color: #4BE36A; font-size: .9em;
-                    display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; }
-        .kt-durum select { background: #000; color: #FFE14D; border: 1px solid #2E7D32; font: inherit; min-height: 32px; border-radius: 3px; }
+        /* Kod Sorgu yeni görünüm (2026-12-15) — kod kartı + özet kutucukları + numaralı sekmeler.
+           Renkler tema değişkenlerinden (açık / koyu tema ikisinde de okunur). */
+        .ks-hero { margin-top: 12px; border-radius: 16px; padding: 16px 18px; border: 1px solid var(--card-border);
+                   background: linear-gradient(135deg, rgba(var(--primary-rgb), .10) 0%, rgba(var(--primary-rgb), .02) 55%), var(--card);
+                   box-shadow: var(--shadow); }
+        .ks-hero-ust { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+        .ks-hero-kod { display: flex; align-items: center; gap: 6px; font-size: 1.6rem; font-weight: 800; letter-spacing: -.01em;
+                       line-height: 1.15; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+        .ks-hero-ack { font-size: .9rem; color: var(--muted); margin-top: 2px; }
+        .ks-cipler { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+        .ks-hero-eylem { display: flex; gap: 6px; flex-shrink: 0; }
+        .ks-hero-eylem .btn { min-height: 38px; white-space: nowrap; }
+        .ks-ikon-btn { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: .95rem; padding: 2px 5px;
+                       border-radius: 6px; line-height: 1; }
+        .ks-ikon-btn:hover { background: var(--primary-soft); color: var(--primary); }
+        .ks-kpi { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+        .ks-k { display: flex; flex-direction: column; gap: 2px; text-align: left; min-width: 0; padding: 10px 12px;
+                border-radius: 12px; border: 1px solid var(--border-subtle, var(--border)); background: var(--card);
+                color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, transform .15s; }
+        .ks-k:hover { border-color: var(--primary-line, var(--primary)); transform: translateY(-1px); }
+        .ks-k .e { display: flex; gap: 5px; align-items: center; font-size: .66rem; font-weight: 800; color: var(--muted);
+                   text-transform: uppercase; letter-spacing: .05em; }
+        .ks-k .e .i { font-size: .85rem; }
+        .ks-k .d { font-size: 1.35rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+        .ks-k .a { font-size: .7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ks-k.kirmizi { background: var(--danger-soft); border-color: transparent; }
+        .ks-k.kirmizi .d { color: var(--danger); }
+        .ks-k.yesil .d { color: var(--success); }
+        .ks-k.sari { background: var(--warn-soft); border-color: transparent; }
+        .ks-hero-alt { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px;
+                       font-size: .72rem; color: var(--muted); }
+        .ks-kbd-not { font-variant-numeric: tabular-nums; }
+        @media (max-width: 1100px) { .ks-kpi { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (max-width: 600px) {
+            .ks-hero { padding: 14px; }
+            .ks-hero-ust { flex-direction: column; }
+            .ks-hero-kod { font-size: 1.3rem; }
+            .ks-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .ks-kbd-not { display: none; }
+        }
+        .ks-sekmeler { display: flex; gap: 6px; margin-top: 14px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+        .ks-sekme { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; min-height: 40px; padding: 6px 14px 6px 6px;
+                    border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text);
+                    font: 700 .84rem var(--font-main); cursor: pointer; }
+        .ks-sekme .no { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 999px;
+                        background: var(--surface-2, var(--bg)); color: var(--muted); font-size: .76rem; font-weight: 800; }
+        .ks-sekme .say { font-size: .7rem; font-weight: 800; color: var(--muted); background: var(--surface-2, var(--bg));
+                         padding: 1px 7px; border-radius: 999px; }
+        .ks-sekme:hover { border-color: var(--primary-line, var(--primary)); }
+        .ks-sekme.aktif { background: var(--grad-violet); color: #fff; border-color: transparent; }
+        .ks-sekme.aktif .no { background: rgba(255, 255, 255, .22); color: #fff; }
+        .ks-sekme.aktif .say { background: rgba(255, 255, 255, .22); color: #fff; }
+        .ks-panel { margin-top: 10px; background: var(--card); border: 1px solid var(--card-border); border-radius: 16px;
+                    padding: 14px 16px; box-shadow: var(--shadow); }
+        .ks-panel-bas { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+        .ks-panel-bas h4 { margin: 0; font-size: .95rem; font-weight: 800; }
+        .ks-panel-bas .not, .ks-ayar .not { font-size: .74rem; color: var(--muted); }
+        .ks-panel-not { font-size: .76rem; color: var(--muted); margin: -4px 0 10px; }
+        .ks-panel-alt { margin-top: 10px; text-align: center; }
+        .ks-etiket { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+        .ks-kucuk { min-height: 30px !important; padding: 3px 10px !important; font-size: .76rem !important; }
+        .ks-sec { min-height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+                  color: var(--text); font: 600 .78rem var(--font-main); padding: 3px 8px; }
+        .ks-bos { padding: 26px 10px; text-align: center; color: var(--muted); font-size: .86rem; }
+        .ks-tablo-sar { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
+        .ks-tbl { width: 100%; border-collapse: collapse; font-size: .84rem; }
+        .ks-tbl th { text-align: left; font-size: .66rem; font-weight: 800; color: var(--muted); text-transform: uppercase;
+                     letter-spacing: .05em; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .ks-tbl td { padding: 8px 8px; border-bottom: 1px solid var(--border-subtle, var(--border)); vertical-align: top; }
+        .ks-tbl tbody tr:hover td { background: var(--cam-hover, var(--bg)); }
+        .ks-tbl .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .ks-tbl .eksi { color: var(--danger); font-weight: 800; }
+        .ks-tbl tr.top td { font-weight: 800; border-top: 2px solid var(--border); border-bottom: 0; background: var(--surface-2, var(--bg)); }
+        .ks-tbl tr.sayilmaz td { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(127, 127, 127, .5); }
+        .ks-tbl tr.sayilmaz td .ks-cip { text-decoration: none; }
+        .ks-tbl tr.kisit td { background: var(--danger-soft); }
+        .ks-har td { white-space: nowrap; }
+        .ks-sifir { color: var(--muted); font-weight: 400; }
+        .ks-bar { height: 6px; border-radius: 999px; background: var(--surface-2, var(--bg)); overflow: hidden; min-width: 50px; margin-top: 6px; }
+        .ks-bar i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+        .ks-bar i.kirmizi { background: var(--danger); }
+        .ks-bar-k { margin-left: auto; width: 70px; }
+        @media (max-width: 600px) { .ks-bar-h { display: none; } }
+        .ks-parca-kod { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+        .ks-parca-ack { font-size: .74rem; color: var(--muted); margin-top: 2px; }
+        .ks-link { border: 0; background: none; padding: 0; font: 800 .88rem var(--font-main); color: var(--primary); cursor: pointer;
+                   text-align: left; overflow-wrap: anywhere; }
+        .ks-link:hover { text-decoration: underline; }
+        .ks-dp-sira { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+        .ks-dp { font-size: .7rem; padding: 1px 7px; border-radius: 6px; background: var(--surface-2, var(--bg)); color: var(--muted);
+                 font-variant-numeric: tabular-nums; }
+        .ks-dp b { margin-right: 4px; }
+        .ks-dp.sayilir { color: var(--text); background: var(--primary-soft); }
+        .ks-dp.kayip { text-decoration: line-through; opacity: .7; }
+        .ks-dp.eksi { color: var(--danger); background: var(--danger-soft); }
+        .ks-filtre { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+        .ks-fc { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 3px 10px 3px 4px; border-radius: 999px;
+                 border: 1px solid var(--border); background: var(--card); color: var(--text); font: 600 .76rem var(--font-main); cursor: pointer; }
+        .ks-fc:first-child { padding-left: 10px; }
+        .ks-fc span { color: var(--muted); font-weight: 800; }
+        .ks-fc.aktif { border-color: var(--primary); background: var(--primary-soft); }
+        .ks-cz { display: inline-block; min-width: 34px; text-align: center; font-style: normal; font-size: .68rem; font-weight: 800;
+                 padding: 2px 6px; border-radius: 6px; background: var(--surface-2, var(--bg)); color: var(--muted); }
+        .ks-cz.RPR, .ks-cz.CFI { background: var(--success-soft); color: var(--success); }
+        .ks-cz.COP { background: var(--danger-soft); color: var(--danger); }
+        .ks-cz.TA { background: var(--primary-soft); color: var(--primary); }
+        .ks-ok { color: var(--muted); }
+        .ks-rs-liste { display: flex; flex-direction: column; gap: 6px; }
+        .ks-rs-grup { font-size: .66rem; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 6px 0 0; }
+        .ks-rs { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--border-subtle, var(--border)); }
+        .ks-rs.aktif { border-color: var(--primary); background: var(--primary-soft); }
+        .ks-rs.eski { opacity: .72; }
+        .ks-rs-ikon { flex-shrink: 0; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+                      font-size: .64rem; font-weight: 800; background: var(--danger-soft); color: var(--danger); }
+        .ks-rs-bilgi { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+        .ks-rs-bilgi b { font-size: .86rem; overflow-wrap: anywhere; }
+        .ks-rs-bilgi span { font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
+        .ks-rs-eylem { display: flex; gap: 6px; flex-shrink: 0; }
+        .ks-onizleme { margin-top: 14px; }
+        .ks-onizleme iframe { width: 100%; height: 78vh; min-height: 420px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+        .ks-ayar { margin-top: 14px; font-size: .8rem; }
+        .ks-ayar summary { cursor: pointer; color: var(--muted); font-weight: 700; }
+        .ks-ayar-ic { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+        .ks-ayar textarea { width: 100%; box-sizing: border-box; font: .8rem Consolas, 'Courier New', monospace; padding: 8px;
+                            border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
         .ks-alt select { min-height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
                          color: var(--text); font: 600 .78rem var(--font-main); padding: 4px 8px; }
     </style>
@@ -9168,7 +9257,7 @@ window.__I18N_SOZLUK__ = {
             <section class="page" id="page-kod-sorgu">
                 <div style="margin-bottom:12px">
                     <h2 style="font-size:1.1rem;font-weight:800;margin:0">🔎 Kod Sorgu</h2>
-                    <p style="font-size:.78rem;color:var(--muted);margin-top:4px">AS400 07-10-01 ekranının karşılığı: kodu yazın — stok, açık emirler ve alt parça kısıtı ERP'den canlı okunur.</p>
+                    <p style="font-size:.78rem;color:var(--muted);margin-top:4px">AS400 07-10-01 ekranının karşılığı: kodu yazın — stok, hareketler, açık emirler, alt parça kısıtı ERP'den canlı okunur; teknik resim CAD klasöründen açılır.</p>
                 </div>
                 <div class="ks-kart" style="margin-top:0">
                     <form class="ks-form" onsubmit="ksSorgula();return false" autocomplete="off">
@@ -10904,12 +10993,20 @@ window.__I18N_SOZLUK__ = {
                 .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
                 .then(function (x) {
                     if (!x.ok) { el.innerHTML = '<div class="ks-kart" style="color:var(--danger);font-weight:700">⚠ ' + esc(x.d.hata || 'Sorgu başarısız') + '</div>'; return; }
+                    var ayniKod = _ks.veri && _ks.veri.kod === x.d.kod;
                     _ks.veri = x.d;
-                    _ks.sekme = '1';
+                    // ⟳ (aynı kod) sekmede kalır; 📐'den gelinince resim sekmesi; yeni kodda Stok
+                    _ks.sekme = _ks.sonrakiSekme || (ayniKod ? (_ks.sekme || '1') : '1');
+                    _ks.sonrakiSekme = null;
+                    if (!ayniKod) { _ks.onizleme = null; _ks.hfiltre = {}; }
+                    if (_ks.hareket) delete _ks.hareket[x.d.kod];      // tazelenince hareketler de yeniden okunur
+                    if (_ks.resim) delete _ks.resim[x.d.kod];
                     if (x.d.bulundu) ksSonYaz(x.d.kod);
                     ksSonCiz();
                     ksCiz();
-                    window.scrollTo(0, 0);
+                    if (x.d.bulundu && _ks.sekme === '3') ksHareketYukle();
+                    else if (x.d.bulundu && _ks.sekme === 'R') ksResimYukle();
+                    if (!ayniKod) window.scrollTo(0, 0);
                 })
                 .catch(function (e) { el.innerHTML = '<div class="ks-kart" style="color:var(--danger);font-weight:700">⚠ ' + esc(e.message) + '</div>'; });
         }
@@ -10920,33 +11017,41 @@ window.__I18N_SOZLUK__ = {
             var n = Number(v);
             return n.toLocaleString('tr-TR', { maximumFractionDigits: (n % 1) ? 2 : 0 });
         }
-        function ksTarih(t) { return t ? t.slice(8, 10) + '.' + t.slice(5, 7) + '.' + t.slice(2, 4) : '—'; }
-        function ksDepolar(dep, sayilan) {
-            var k = Object.keys(dep || {});
-            if (!k.length) return '<span class="ks-depo">stok yok</span>';
-            return k.map(function (d) {
-                var v = dep[d];
-                return '<span class="ks-depo' + (v < 0 ? ' eksi' : '') + '"' +
-                    (sayilan && sayilan.indexOf(d) !== -1 ? ' style="font-weight:700"' : '') + '><b>' + esc(d) + '</b>' + ksSayi(v) + '</span>';
-            }).join('');
+        // KOD SORGU GÖRÜNÜMÜ (kullanıcı 2026-12-15: "as400 kontrol sayfasının görseli daha iyi olsun,
+        // şu an çok basit görünüyor"). Üstte kod kartı + özet kutucukları, altta AS400'ün seçenek
+        // numaralarıyla sekmeler (1=Stok 3=Hareketler 9=Ağaç 2=Sipariş 6=Emirler R=Teknik resim).
+        // Klavyede aynı tuşlar sekme değiştirir. 01W (kayıp depo) hiçbir toplama girmez.
+        var KS_SEKMELER = [['1', 'Stok'], ['3', 'Hareketler'], ['9', 'Ağaç'], ['2', 'Sipariş'], ['6', 'Emirler'], ['R', 'Teknik resim']];
+        function ksSekme(s) {
+            _ks.sekme = s; ksCiz();
+            if (s === '3') ksHareketYukle();
+            else if (s === 'R') ksResimYukle();
         }
-        // AS400 07-10-01 GÖRÜNÜMÜ (kullanıcı 2026-10-26: "verileri daha rahat görebilmek için as400
-        // ekranının görseli gibi bir tasarımda gösterelim"). Siyah zemin, sabit genişlikli yazı,
-        // ekrandaki renkler; sekmeler ekranın seçenek tuşları gibi (1=Stok 9=Ağaç 2=Sipariş 6=Emir).
-        function ksSekme(s) { _ks.sekme = s; ksCiz(); }
-        function ksNo(v) {                // AS400 sayı biçimi: 1.065 · 2,500 · eksi SONDA: 118-
+        function ksN(v, bos) {            // tablo sayısı: 0 → '—' (ya da bos), eksi kırmızı
             var n = Number(v || 0);
-            if (!n) return '';
-            var t = Math.abs(n).toLocaleString('it-IT', { maximumFractionDigits: 3 });
-            return n < 0 ? t + '-' : t;
+            if (!n) return '<span class="ks-sifir">' + (bos == null ? '—' : bos) + '</span>';
+            var t = n.toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+            return n < 0 ? '<span class="eksi">' + t + '</span>' : t;
         }
-        function ksHucre(v, sinif) {
-            var t = ksNo(v);
-            return '<span class="sag' + (sinif ? ' ' + sinif : '') + '">' + (t && Number(v) < 0 ? '<b class="kt-neg">' + t + '</b>' : t) + '</span>';
+        function ksTarihKisa(t) { return t ? t.slice(8, 10) + '.' + t.slice(5, 7) + '.' + t.slice(2, 4) : ''; }
+        function ksBoyut(b) { return b >= 1048576 ? (b / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB' : Math.max(1, Math.round((b || 0) / 1024)) + ' KB'; }
+        function ksKopyala() {
+            var kod = (_ks.veri || {}).kod || '';
+            if (!navigator.clipboard) return;
+            navigator.clipboard.writeText(kod).then(function () { toast(kod + ' kopyalandı', 'ok'); }).catch(function () { });
         }
-        function ksTarihKisa(t) { return t ? t.slice(8, 10) + '/' + t.slice(5, 7) + '/' + t.slice(2, 4) : ''; }
+        function ksDepoCip(depo, v, kural) {
+            var kayip = (kural.kayip || ['01W']).indexOf(depo) !== -1, say = (kural.sayilan || []).indexOf(depo) !== -1;
+            return '<span class="ks-dp' + (kayip ? ' kayip' : say ? ' sayilir' : '') + (v < 0 ? ' eksi' : '') + '" title="' +
+                (kayip ? 'Kayıp depo — sayılmaz' : say ? 'Sayılan depo' : 'Gösterilir, sayılmaz') + '"><b>' + esc(depo) + '</b>' + Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 3 }) + '</span>';
+        }
+        function ksKpi(ikon, etiket, deger, alt, sinif, sekme) {
+            return '<button type="button" class="ks-k' + (sinif ? ' ' + sinif : '') + '" onclick="ksSekme(\'' + sekme + '\')">' +
+                '<span class="e"><span class="i">' + ikon + '</span><span lang="' + (/^[A-Za-z ]+$/.test(etiket) ? 'en' : 'tr') + '">' + etiket + '</span></span><span class="d">' + deger + '</span>' + (alt ? '<span class="a">' + alt + '</span>' : '') + '</button>';
+        }
         function ksCiz() {
             var d = _ks.veri, el = document.getElementById('ks-sonuc');
+            if (!d) return;
             var geri = _ks.gecmis.length ? '<button type="button" class="ks-geri" onclick="ksGeri()">← ' + esc(_ks.gecmis[_ks.gecmis.length - 1]) + '</button>' : '';
             if (!d.bulundu) {
                 el.innerHTML = geri + '<div class="ks-kart"><div style="font-weight:800">"' + esc(d.kod) + '" AS400\'de bulunamadı</div>' +
@@ -10956,94 +11061,262 @@ window.__I18N_SOZLUK__ = {
                 return;
             }
             var a = d.agac || {}, st = d.stok || {}, eo = d.emir_ozet || {}, kural = d.kural || {}, sip = d.siparis || {};
-            var emirler = d.emirler || [], parcalar = a.parcalar || [], depolar = st.ayrinti || [];
-            var sekme = _ks.sekme || '1';
-            var bugun = new Date();
-            var tarih = ('0' + bugun.getDate()).slice(-2) + '/' + ('0' + (bugun.getMonth() + 1)).slice(-2) + '/' + String(bugun.getFullYear()).slice(2);
+            var emirler = d.emirler || [], parcalar = a.parcalar || [], depolar = st.ayrinti || [], rs = d.resim || {};
+            var sekme = _ks.sekme || '1', bugunIso = isoTarih(new Date());
             var kisit = parcalar.filter(function (p) { return p.kisit; });
-            var uret = a.uretilebilir == null ? (a.durum === 'AGAC YOK' ? 'ağaç yok' : a.durum === 'BIRIM YOK' ? 'birim yok' : '—')
-                : (ksNo(a.uretilebilir) || '0');
+            var top = st.toplam || { stok: 0, engaged: 0, ordered: 0, avail: 0 };
+            var kayipTop = Object.keys(st.kayip || {}).reduce(function (t, k) { return t + st.kayip[k]; }, 0);
+            var uret = a.uretilebilir == null ? (a.durum === 'AGAC YOK' ? 'ağaç yok' : a.durum === 'BIRIM YOK' ? 'birim yok' : '—') : ksN(a.uretilebilir, '0');
+            var say = { '1': depolar.filter(function (x) { return !x.sayilmaz; }).length, '9': parcalar.length, '2': (sip.satirlar || []).length, '6': emirler.length, 'R': (rs.tam || 0) + (rs.benzer || 0) };
+            var hr = (_ks.hareket || {})[d.kod];
+            if (hr && hr.satirlar) say['3'] = hr.satirlar.length + (hr.daha_var ? '+' : '');
 
-            var h = geri + '<div class="ks-term">' +
-                '<div class="kt-sat kt-ust"><span class="kt-y">AS400</span><span class="kt-b">SITUAZIONE ARTICOLO</span><span class="kt-s">' + tarih + '</span></div>' +
-                '<div class="kt-sat"><span class="kt-b kt-kalin">' + esc(d.kod) + '</span><span class="kt-b">' + esc(d.aciklama || '') + '</span></div>' +
-                '<div class="kt-sat kt-bilgi">' +
-                    '<span><span class="kt-y">A/P</span> <span class="kt-s">' + esc(d.prov || '?') + '</span></span>' +
-                    (d.hayali ? '<span class="kt-p">HAYALİ</span>' : '') +
-                    (d.forge_bolum ? '<span><span class="kt-y">Bölüm</span> <span class="kt-s">' + esc(bolumAdi(d.forge_bolum)) + '</span></span>' : '') +
-                    '<span><span class="kt-y">G GI</span> <span class="kt-s">' + (ksNo(st.ggi) || '0') + '</span></span>' +
-                    '<span><span class="kt-y">OPR</span> <span class="kt-s">' + (ksNo(eo.opr) || '0') + '</span>' +
-                        (eo.gecikmis ? ' <b class="kt-neg">' + ksNo(eo.gecikmis) + ' gecikmiş</b>' : '') + '</span>' +
-                    '<span><span class="kt-y">Launch</span> <span class="kt-s">' + (ksNo(eo.launch) || '0') + '</span></span>' +
-                    '<span><span class="kt-y">Üretilebilir</span> ' + (a.uretilebilir === 0 ? '<b class="kt-neg">0</b>' : '<span class="kt-s">' + uret + '</span>') +
-                        (kisit.length ? ' <span class="kt-y">kısıt</span> <span class="kt-b">' + esc(kisit[0].kod) + (kisit.length > 1 ? ' +' + (kisit.length - 1) : '') + '</span>' : '') + '</span>' +
+            var cipler = ['<span class="ks-cip">' + (d.prov === 'A' ? 'A · satın alma' : d.prov === 'P' ? 'P · üretim' : esc(d.prov || '?')) + '</span>'];
+            if (d.hayali) cipler.push('<span class="ks-cip sari">Hayali</span>');
+            if (d.forge_bolum) cipler.push('<span class="ks-cip">' + esc(bolumAdi(d.forge_bolum)) + '</span>');
+            if (eo.gecikmis) cipler.push('<span class="ks-cip kirmizi">' + ksSayi(eo.gecikmis) + ' gecikmiş</span>');
+            if (a.uretilebilir === 0) cipler.push('<span class="ks-cip kirmizi">Üretilemez</span>');
+
+            var h = geri + '<div class="ks-hero">' +
+                '<div class="ks-hero-ust"><div style="min-width:0">' +
+                    '<div class="ks-hero-kod"><span>' + esc(d.kod) + '</span><button type="button" class="ks-ikon-btn" title="Kodu kopyala" onclick="ksKopyala()">⧉</button></div>' +
+                    '<div class="ks-hero-ack">' + esc(d.aciklama || '') + '</div>' +
+                    '<div class="ks-cipler">' + cipler.join('') + '</div></div>' +
+                '<div class="ks-hero-eylem">' +
+                    '<button type="button" class="btn ' + (rs.tam ? 'btn-primary' : 'btn-ghost') + '" onclick="ksSekme(\'R\')">📐 Teknik resim' + (rs.tam ? ' (' + rs.tam + ')' : '') + '</button>' +
+                    '<button type="button" class="btn btn-ghost" title="AS400\'den yeniden oku" data-kod="' + esc(d.kod) + '" onclick="ksSorgula(this.dataset.kod, true)">⟳</button>' +
+                '</div></div>' +
+                '<div class="ks-kpi">' +
+                    ksKpi('📦', 'Stok', ksN(top.stok, '0'), kayipTop ? '01W ' + ksSayi(kayipTop) + ' sayılmadı' : '01W hariç tüm depolar', top.stok < 0 ? 'kirmizi' : '', '1') +
+                    ksKpi('🏷️', 'G GI', ksN(st.ggi, '0'), '01D + MDT', '', '1') +
+                    ksKpi('✅', 'Available', ksN(top.avail, '0'), 'stok − engaged + ordered', top.avail < 0 ? 'kirmizi' : '', '1') +
+                    ksKpi('🏭', 'Açık OPR', ksN(eo.opr, '0'), 'Launch ' + ksSayi(eo.launch || 0), eo.gecikmis ? 'sari' : '', '6') +
+                    ksKpi('🧾', 'Açık sipariş', ksN(sip.acik_toplam, '0'), (sip.satirlar || []).length + ' satır', '', '2') +
+                    ksKpi('🔧', 'Üretilebilir', uret, kisit.length ? 'kısıt: ' + esc(kisit[0].kod) + (kisit.length > 1 ? ' +' + (kisit.length - 1) : '') : (parcalar.length ? 'alt parça kısıtı yok' : 'ağaç yok'),
+                        a.uretilebilir === 0 ? 'kirmizi' : (a.uretilebilir > 0 ? 'yesil' : ''), '9') +
                 '</div>' +
-                '<div class="kt-tus">' + [['1', 'Stok'], ['9', 'Ağaç'], ['2', 'Sipariş'], ['6', 'Emir']].map(function (t) {
-                    return '<button type="button" class="' + (sekme === t[0] ? 'aktif' : '') + '" onclick="ksSekme(\'' + t[0] + '\')">' + t[0] + '=' + t[1] + '</button>';
-                }).join('') + '</div>';
+                '<div class="ks-hero-alt"><span>AS400\'den canlı okundu · ' + (d.sure_ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' sn · ' +
+                    new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + '</span><span class="ks-kbd-not">Klavye: 1 3 9 2 6 R sekme · / arama</span></div>' +
+                '</div>';
 
+            h += '<div class="ks-sekmeler" role="tablist">' + KS_SEKMELER.map(function (t) {
+                var n = say[t[0]];
+                return '<button type="button" role="tab" class="ks-sekme' + (sekme === t[0] ? ' aktif' : '') + '" onclick="ksSekme(\'' + t[0] + '\')">' +
+                    '<span class="no">' + t[0] + '</span><span>' + t[1] + '</span>' + (n ? '<span class="say">' + n + '</span>' : '') + '</button>';
+            }).join('') + '</div>';
+
+            h += '<div class="ks-panel">';
             if (sekme === '1') {
-                var top = { stok: 0, engaged: 0, ordered: 0, avail: 0 };
-                h += '<div class="kt-tablo kt-stok"><span class="bas">War.</span><span class="bas sag">Stock</span><span class="bas sag">Engaged</span>' +
-                    '<span class="bas sag">Ordered</span><span class="bas sag">Available</span>';
-                depolar.forEach(function (x) {
-                    ['stok', 'engaged', 'ordered', 'avail'].forEach(function (k) { top[k] += x[k]; });
-                    h += '<span class="kt-m">' + esc(x.depo) + '</span>' + ksHucre(x.stok, 'kt-b') + ksHucre(x.engaged, 'kt-b') +
-                        ksHucre(x.ordered, 'kt-b') + ksHucre(x.avail, 'kt-b');
-                });
-                if (depolar.length) h += '<span class="kt-s">***</span>' + ['stok', 'engaged', 'ordered', 'avail'].map(function (k) {
-                    return '<span class="sag kt-s">' + (ksNo(top[k]) ? '<b class="' + (top[k] < 0 ? 'kt-neg' : 'kt-top') + '">' + ksNo(top[k]) + '</b>' : '') + '</span>';
-                }).join('');
-                h += '</div>' + (depolar.length ? '' : '<div class="kt-alt">stok kaydı yok</div>');
+                var mx = Math.max.apply(null, [1].concat(depolar.map(function (x) { return Math.abs(x.stok); })));
+                h += '<div class="ks-panel-bas"><h4>📦 Depo stokları</h4><span class="not">Toplama 01W (kayıp depo) girmez</span></div>';
+                h += depolar.length ? '<div class="ks-tablo-sar"><table class="ks-tbl"><thead><tr><th>Depo</th><th class="n">Stok</th><th class="ks-bar-h"></th><th class="n" lang="en">Engaged</th><th class="n" lang="en">Ordered</th><th class="n" lang="en">Available</th></tr></thead><tbody>' +
+                    depolar.map(function (x) {
+                        return '<tr' + (x.sayilmaz ? ' class="sayilmaz" title="Kayıp depo — hiçbir toplama girmez"' : '') + '><td><b>' + esc(x.depo) + '</b>' +
+                            (x.sayilmaz ? ' <span class="ks-cip">kayıp · sayılmaz</span>' : (['01D', 'MDT'].indexOf(x.depo) !== -1 ? ' <span class="ks-cip">G GI</span>' : '')) + '</td>' +
+                            '<td class="n">' + ksN(x.stok) + '</td><td class="ks-bar-h"><div class="ks-bar"><i style="width:' + (x.sayilmaz ? 0 : Math.round(Math.max(0, x.stok) / mx * 100)) + '%"></i></div></td>' +
+                            '<td class="n">' + ksN(x.engaged) + '</td><td class="n">' + ksN(x.ordered) + '</td><td class="n"><b>' + ksN(x.avail) + '</b></td></tr>';
+                    }).join('') +
+                    '<tr class="top"><td>*** Toplam</td><td class="n">' + ksN(top.stok, '0') + '</td><td class="ks-bar-h"></td><td class="n">' + ksN(top.engaged, '0') + '</td><td class="n">' + ksN(top.ordered, '0') + '</td><td class="n">' + ksN(top.avail, '0') + '</td></tr>' +
+                    '</tbody></table></div>' : '<div class="ks-bos">Bu kodun stok kaydı yok.</div>';
+            } else if (sekme === '3') {
+                h += ksHareketCiz(d);
             } else if (sekme === '9') {
-                h += '<div class="kt-tablo kt-agac"><span class="bas">Parça</span><span class="bas sag">Birim</span><span class="bas sag">Stok</span><span class="bas sag">Ürün</span></div>';
-                if (!parcalar.length) h += '<div class="kt-alt">ürün ağacı yok</div>';
-                parcalar.forEach(function (p) {
-                    var etiket = [];
-                    if (p.kisit) etiket.push('<b class="kt-neg">KISIT</b>');
-                    if (p.hayali) etiket.push('<span class="kt-p">hayali · sayılmaz</span>');
-                    if (p.muaf) etiket.push('<span class="kt-p">kısıt dışı</span>');
-                    if (p.eksi_bakiye) etiket.push('<span class="kt-p">eksi bakiye</span>');
-                    var dep = Object.keys(p.depolar || {}).map(function (k) {
-                        var v = p.depolar[k];
-                        return k + ' ' + (v < 0 ? '<b class="kt-neg">' + ksNo(v) + '</b>' : ksNo(v));
-                    }).join(' · ');
-                    h += '<div class="kt-parca' + (p.kisit ? ' kisit' : '') + '"><div class="kt-tablo kt-agac">' +
-                        '<button type="button" class="kt-link" data-kod="' + esc(p.kod) + '" onclick="ksSorgula(this.dataset.kod)">' + esc(p.kod) + '</button>' +
-                        '<span class="sag kt-b">' + ksNo(p.birim) + ' ' + esc(p.um || '') + '</span>' +
-                        ksHucre(p.stok_sayilan, 'kt-b') +
-                        '<span class="sag ' + (p.kapasite === 0 ? '' : 'kt-s') + '">' + (p.kapasite == null ? '—' : (p.kapasite === 0 ? '<b class="kt-neg">0</b>' : ksNo(p.kapasite))) + '</span>' +
-                        '</div><div class="kt-alt">' + (p.aciklama ? esc(p.aciklama) + ' ' : '') + etiket.join(' ') +
-                        (dep ? '<br>' + dep : '') + (p.yol ? '<br>› ' + esc(p.yol) : '') + '</div></div>';
-                });
                 var secenek = [['', 'Otomatik (' + (kural.ad || '') + ')'], ['kaynak', 'Kaynak'], ['montaj', 'Montaj'], ['metal', 'Metal']];
-                h += '<div class="kt-durum"><span>Depo kuralı</span><select onchange="ksKural(this.value)">' + secenek.map(function (o) {
-                    return '<option value="' + o[0] + '"' + (_ks.kural === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
-                }).join('') + '</select><span>sayılan: ' + esc((kural.sayilan || []).join(', ')) + '</span></div>';
+                var resimli = d.resimli || [];
+                h += '<div class="ks-panel-bas"><h4>🌳 Ürün ağacı · alt parça kısıtı</h4><label class="not ks-etiket">Depo kuralı <select class="ks-sec" onchange="ksKural(this.value)">' +
+                    secenek.map(function (o) { return '<option value="' + o[0] + '"' + (_ks.kural === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') +
+                    '</select></label></div><div class="ks-panel-not">Sayılan depolar: <b>' + esc((kural.sayilan || []).join(', ') || '—') + '</b> · 01W kayıp depo, sayılmaz · en az ürün çıkaran parça en üstte</div>';
+                var mxk = Math.max.apply(null, [1].concat(parcalar.map(function (p) { return p.kapasite || 0; })));
+                h += parcalar.length ? '<div class="ks-tablo-sar"><table class="ks-tbl ks-agac"><thead><tr><th>Parça</th><th class="n">Birim</th><th class="n">Stok</th><th class="n">Ürün</th></tr></thead><tbody>' +
+                    parcalar.map(function (p) {
+                        var etiket = [];
+                        if (p.kisit) etiket.push('<span class="ks-cip kirmizi">KISIT</span>');
+                        if (p.hayali) etiket.push('<span class="ks-cip sari">hayali · sayılmaz</span>');
+                        if (p.muaf) etiket.push('<span class="ks-cip">kısıt dışı</span>');
+                        if (p.eksi_bakiye) etiket.push('<span class="ks-cip kirmizi">eksi bakiye</span>');
+                        var dep = Object.keys(p.depolar || {}).map(function (k) { return ksDepoCip(k, p.depolar[k], kural); }).join('');
+                        var resim = resimli.indexOf(p.kod) !== -1 ? '<button type="button" class="ks-ikon-btn" title="Teknik resmi" data-kod="' + esc(p.kod) + '" onclick="ksResimAc(this.dataset.kod)">📐</button>' : '';
+                        return '<tr' + (p.kisit ? ' class="kisit"' : '') + '><td><div class="ks-parca-kod"><button type="button" class="ks-link" data-kod="' + esc(p.kod) + '" onclick="ksSorgula(this.dataset.kod)">' + esc(p.kod) + '</button>' + resim + etiket.join('') + '</div>' +
+                            '<div class="ks-parca-ack">' + esc(p.aciklama || '') + (p.yol ? ' · › ' + esc(p.yol) : '') + '</div>' + (dep ? '<div class="ks-dp-sira">' + dep + '</div>' : '') + '</td>' +
+                            '<td class="n">' + ksN(p.birim) + ' <span class="ks-sifir">' + esc(p.um || '') + '</span></td><td class="n">' + ksN(p.stok_sayilan, '0') + '</td>' +
+                            '<td class="n"><b>' + (p.kapasite == null ? '<span class="ks-sifir">—</span>' : ksN(p.kapasite, '<span class="eksi">0</span>')) + '</b>' +
+                            (p.kapasite != null ? '<div class="ks-bar ks-bar-k"><i class="' + (p.kisit ? 'kirmizi' : '') + '" style="width:' + Math.round(Math.max(0, p.kapasite) / mxk * 100) + '%"></i></div>' : '') + '</td></tr>';
+                    }).join('') + '</tbody></table></div>' : '<div class="ks-bos">Bu kodun ürün ağacı yok.</div>';
             } else if (sekme === '2') {
                 var ss = sip.satirlar || [];
-                h += '<div class="kt-tablo kt-sip"><span class="bas">Sipariş</span><span class="bas">Müşteri</span><span class="bas sag">Açık</span><span class="bas sag">Teslim</span>';
-                var bugunIso = isoTarih(bugun);
-                ss.forEach(function (x) {
-                    h += '<span class="kt-m">' + esc(x.siparis) + '</span><span class="kt-b kt-kes">' + esc(x.musteri || '') + '</span>' +
-                        ksHucre(x.acik, 'kt-s') + '<span class="sag ' + (x.teslim < bugunIso ? 'kt-p' : 'kt-b') + '">' + ksTarihKisa(x.teslim) + '</span>';
-                });
-                h += '</div>' + (ss.length ? '<div class="kt-alt">toplam açık ' + (ksNo(sip.acik_toplam) || '0') + '</div>'
-                    : '<div class="kt-alt">' + (sip.hata ? 'okunamadı: ' + esc(sip.hata) : 'açık müşteri siparişi yok') + '</div>');
+                h += '<div class="ks-panel-bas"><h4>🧾 Açık müşteri siparişleri</h4><span class="not">toplam açık ' + ksSayi(sip.acik_toplam || 0) + '</span></div>';
+                h += ss.length ? '<div class="ks-tablo-sar"><table class="ks-tbl"><thead><tr><th>Sipariş</th><th>Müşteri</th><th class="n">Açık</th><th class="n">Adet</th><th class="n">Teslim</th></tr></thead><tbody>' +
+                    ss.map(function (x) {
+                        var gec = x.teslim < bugunIso;
+                        return '<tr><td><b>' + esc(x.siparis) + '</b></td><td>' + esc(x.musteri || '') + '</td><td class="n"><b>' + ksN(x.acik) + '</b></td><td class="n">' + ksN(x.adet) + '</td>' +
+                            '<td class="n">' + (gec ? '<span class="ks-cip kirmizi">' + ksTarihKisa(x.teslim) + '</span>' : ksTarihKisa(x.teslim)) + '</td></tr>';
+                    }).join('') + '</tbody></table></div>'
+                    : '<div class="ks-bos">' + (sip.hata ? 'Siparişler okunamadı: ' + esc(sip.hata) : 'Açık müşteri siparişi yok.') + '</div>';
+            } else if (sekme === '6') {
+                h += '<div class="ks-panel-bas"><h4>🏭 Açık emirler</h4><span class="not">OPR ' + ksSayi(eo.opr || 0) + ' · Launch ' + ksSayi(eo.launch || 0) + (eo.gecikmis ? ' · ' + ksSayi(eo.gecikmis) + ' gecikmiş' : '') + '</span></div>';
+                h += emirler.length ? '<div class="ks-tablo-sar"><table class="ks-tbl"><thead><tr><th>Emir</th><th>Durum</th><th class="n">Teslim</th><th class="n">Adet</th><th class="n">Teyit</th><th class="n">Kalan</th></tr></thead><tbody>' +
+                    emirler.map(function (e) {
+                        var gec = e.tarih && e.tarih < bugunIso;
+                        return '<tr><td><b>' + esc(e.no) + '</b></td><td><span class="ks-cip' + (e.durum === '10' ? '' : ' yesil') + '">' + esc(e.durum_ad) + '</span></td>' +
+                            '<td class="n">' + (gec ? '<span class="ks-cip kirmizi">' + ksTarihKisa(e.tarih) + '</span>' : ksTarihKisa(e.tarih)) + '</td>' +
+                            '<td class="n">' + ksN(e.adet) + '</td><td class="n">' + ksN(e.teyit) + '</td><td class="n"><b>' + ksN(e.kalan) + '</b></td></tr>';
+                    }).join('') + '</tbody></table></div>' : '<div class="ks-bos">Açık OPR / launch yok.</div>';
             } else {
-                h += '<div class="kt-tablo kt-emir"><span class="bas">Emir</span><span class="bas">Durum</span><span class="bas sag">Teslim</span><span class="bas sag">Kalan</span><span class="bas sag">Adet</span>';
-                var bugunIso2 = isoTarih(bugun);
-                emirler.forEach(function (e) {
-                    h += '<span class="kt-m">' + esc(e.no) + '</span><span class="' + (e.durum === '10' ? 'kt-b' : 'kt-y') + '">' + esc(e.durum_ad) + '</span>' +
-                        '<span class="sag ' + (e.tarih && e.tarih < bugunIso2 ? 'kt-p' : 'kt-b') + '">' + ksTarihKisa(e.tarih) + '</span>' +
-                        ksHucre(e.kalan, 'kt-s') + ksHucre(e.adet, 'kt-b');
-                });
-                h += '</div>' + (emirler.length ? '' : '<div class="kt-alt">açık OPR / launch yok</div>');
+                h += ksResimCiz(d);
             }
-            h += '<div class="kt-durum"><span>MW</span><span>' + (d.sure_ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' sn</span>' +
-                '<span>' + bugun.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + '</span></div></div>';
+            h += '</div>';
             el.innerHTML = h;
         }
+        // ── 3=Hareketler: BMMAF0, en yeni önce (sekme açılınca okunur) ──
+        function ksHareketYukle(fazla) {
+            var d = _ks.veri; if (!d || !d.bulundu) return;
+            _ks.hareket = _ks.hareket || {};
+            var mevcut = _ks.hareket[d.kod];
+            if (mevcut && !fazla && (mevcut.satirlar || mevcut.yukleniyor)) return;
+            _ks.hareket[d.kod] = { yukleniyor: true, satirlar: mevcut && mevcut.satirlar, daha_var: mevcut && mevcut.daha_var };
+            ksCiz();
+            var kod = d.kod;
+            panelFetch('/api/as400/kod_sorgu/hareket?kod=' + encodeURIComponent(kod) + '&limit=' + (fazla ? 1000 : 200))
+                .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+                .then(function (x) {
+                    _ks.hareket[kod] = x.ok ? x.j : { hata: x.j.hata || 'okunamadı' };
+                    if (_ks.veri && _ks.veri.kod === kod) ksCiz();
+                })
+                .catch(function (e) { _ks.hareket[kod] = { hata: e.message }; if (_ks.veri && _ks.veri.kod === kod) ksCiz(); });
+        }
+        function ksHareketTekrar() { if (_ks.veri && _ks.hareket) delete _ks.hareket[_ks.veri.kod]; ksHareketYukle(); }
+        function ksHareketFiltre(alan, v) { _ks.hfiltre = _ks.hfiltre || {}; _ks.hfiltre[alan] = v; ksCiz(); }
+        function ksHareketCiz(d) {
+            var hr = (_ks.hareket || {})[d.kod], f = _ks.hfiltre || {};
+            var bas = '<div class="ks-panel-bas"><h4>🔁 Depo hareketleri</h4>';
+            if (!hr || (hr.yukleniyor && !hr.satirlar)) return bas + '</div><div class="ks-bos"><span class="spinner"></span> AS400\'den hareketler okunuyor…</div>';
+            if (hr.hata) return bas + '</div><div class="ks-bos" style="color:var(--danger)">⚠ ' + esc(hr.hata) + ' <button type="button" class="btn btn-ghost ks-kucuk" onclick="ksHareketTekrar()">Tekrar dene</button></div>';
+            var tum = hr.satirlar || [];
+            var causallar = {}, depolar = {};
+            tum.forEach(function (x) {
+                var c = causallar[x.causal] = causallar[x.causal] || { n: 0, adet: 0, ad: x.causal_ad };
+                c.n++; c.adet += x.adet;
+                depolar[x.depo] = 1; if (x.karsi) depolar[x.karsi] = 1;
+            });
+            if (f.causal && !causallar[f.causal]) f.causal = '';
+            if (f.depo && !depolar[f.depo]) f.depo = '';
+            var l = tum.filter(function (x) { return (!f.causal || x.causal === f.causal) && (!f.depo || x.depo === f.depo || x.karsi === f.depo); });
+            var aralik = tum.length ? ksTarihKisa(tum[tum.length - 1].tarih) + ' – ' + ksTarihKisa(tum[0].tarih) : '';
+            bas += '<span class="not">' + (hr.daha_var ? 'son ' : '') + tum.length + ' hareket' + (aralik ? ' · ' + aralik : '') + (hr.yukleniyor ? ' · okunuyor…' : '') + '</span></div>';
+            var cip = '<div class="ks-filtre"><button type="button" class="ks-fc' + (!f.causal ? ' aktif' : '') + '" onclick="ksHareketFiltre(\'causal\', \'\')">Tümü <span>' + tum.length + '</span></button>' +
+                Object.keys(causallar).sort(function (a, b) { return causallar[b].n - causallar[a].n; }).map(function (c) {
+                    var x = causallar[c];
+                    return '<button type="button" class="ks-fc' + (f.causal === c ? ' aktif' : '') + '" title="' + esc((x.ad || c) + ' · toplam ' + ksSayi(x.adet)) + '" data-c="' + esc(c) + '" onclick="ksHareketFiltre(\'causal\', this.dataset.c)">' +
+                        '<i class="ks-cz ' + esc(c) + '">' + esc(c) + '</i>' + (x.ad ? ' ' + esc(x.ad) : '') + ' <span>' + x.n + '</span></button>';
+                }).join('') +
+                '<select class="ks-sec" onchange="ksHareketFiltre(\'depo\', this.value)"><option value="">Tüm depolar</option>' +
+                Object.keys(depolar).filter(Boolean).sort().map(function (k) { return '<option value="' + esc(k) + '"' + (f.depo === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></div>';
+            if (!tum.length) return bas + '<div class="ks-bos">Bu kodun hareket kaydı yok.</div>';
+            return bas + cip + '<div class="ks-tablo-sar"><table class="ks-tbl ks-har"><thead><tr><th>Tarih</th><th>Causal</th><th>Depo</th><th class="n">Adet</th><th>Belge</th><th>Kayıt</th><th>Kullanıcı</th></tr></thead><tbody>' +
+                l.map(function (x) {
+                    return '<tr><td>' + ksTarihKisa(x.tarih) + '</td><td><i class="ks-cz ' + esc(x.causal) + '" title="' + esc(x.causal_ad || '') + '">' + esc(x.causal) + '</i></td>' +
+                        '<td><b>' + esc(x.depo) + '</b>' + (x.karsi && x.karsi !== x.depo ? ' <span class="ks-ok">→</span> ' + esc(x.karsi) : '') + (x.depo === '01W' || x.karsi === '01W' ? ' <span class="ks-cip">kayıp</span>' : '') + '</td>' +
+                        '<td class="n"><b>' + ksN(x.adet) + '</b></td><td>' + esc(x.belge || '') + '</td><td class="ks-sifir">' + esc(x.kayit || '') + '</td><td>' + esc(x.kullanici || '') + '</td></tr>';
+                }).join('') + '</tbody></table></div>' +
+                (l.length ? '' : '<div class="ks-bos">Bu filtrede hareket yok.</div>') +
+                (hr.daha_var ? '<div class="ks-panel-alt"><button type="button" class="btn btn-ghost ks-kucuk" onclick="ksHareketYukle(true)"' + (hr.yukleniyor ? ' disabled' : '') + '>Daha fazla hareket (1000)</button></div>' : '');
+        }
+        // ── R=Teknik resim (CAD paylaşımı, yerel dizinden) ──
+        function ksResimYukle(zorla) {
+            var d = _ks.veri; if (!d || !d.bulundu) return;
+            _ks.resim = _ks.resim || {};
+            var kod = d.kod;
+            if (_ks.resim[kod] && !zorla && !_ks.resim[kod].hata) return;
+            if (!_ks.resim[kod] || _ks.resim[kod].hata) { _ks.resim[kod] = { yukleniyor: true }; ksCiz(); }
+            panelFetch('/api/as400/kod_sorgu/resim?kod=' + encodeURIComponent(kod))
+                .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+                .then(function (x) {
+                    _ks.resim[kod] = x.ok ? x.j : { hata: x.j.hata || 'okunamadı' };
+                    if (!(_ks.veri && _ks.veri.kod === kod)) return;
+                    if (x.ok) _ks.veri.resim = { tam: x.j.tam.length, benzer: x.j.benzer.length };
+                    if (x.ok && !_ks.onizleme && x.j.tam.length && x.j.tam[0].tarayicida && !mobilMi())   // ilk resim kendiliğinden açılsın
+                        _ks.onizleme = { id: x.j.tam[0].id, ad: x.j.tam[0].ad, url: ksResimUrl(x.j.tam[0].id, x.j.tam[0].ad) };
+                    ksCiz();
+                    clearTimeout(_ks.resimZaman);         // dizin kuruluyorsa birkaç saniyede bir tazele
+                    if (x.ok && x.j.dizin && x.j.dizin.calisiyor && _ks.sekme === 'R') _ks.resimZaman = setTimeout(function () { ksResimYukle(true); }, 5000);
+                })
+                .catch(function (e) { _ks.resim[kod] = { hata: e.message }; ksCiz(); });
+        }
+        function ksResimAc(kod) { _ks.sonrakiSekme = 'R'; ksSorgula(kod); }   // ağaçtaki 📐
+        function ksResimUrl(id, ad) { return '/api/as400/kod_sorgu/resim/' + id + '/' + encodeURIComponent(ad || 'resim'); }
+        function ksResimGoster(id, ad, tarayicida) {
+            var url = ksResimUrl(id, ad);
+            if (!tarayicida || mobilMi()) { window.open(url, '_blank', 'noopener'); return; }
+            _ks.onizleme = { id: id, ad: ad, url: url };
+            ksCiz();
+            var f = document.getElementById('ks-onizleme'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        function ksOnizlemeKapat() { _ks.onizleme = null; ksCiz(); }
+        function ksDizinYenile(kokDegistir) {
+            var govde = {};
+            if (kokDegistir) {
+                var v = (document.getElementById('ks-kok') || {}).value || '';
+                govde.kokler = v.split(/\n|;/).map(function (x) { return x.trim(); }).filter(Boolean);
+            }
+            panelFetch('/api/as400/kod_sorgu/resim/dizin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) })
+                .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+                .then(function (x) {
+                    if (!x.ok) { toast(x.j.hata || 'Başarısız', 'err'); return; }
+                    toast(x.j.basladi ? 'Dizin yenileniyor — birkaç dakika sürer' : 'Dizin zaten yenileniyor', 'ok');
+                    ksResimYukle(true);
+                }).catch(function (e) { toast(e.message, 'err'); });
+        }
+        function ksResimCiz(d) {
+            var r = (_ks.resim || {})[d.kod];
+            var bas = '<div class="ks-panel-bas"><h4>📐 Teknik resim</h4>';
+            if (!r || (r.yukleniyor && !r.dizin)) return bas + '</div><div class="ks-bos"><span class="spinner"></span> Resimler aranıyor…</div>';
+            if (r.hata) return bas + '</div><div class="ks-bos" style="color:var(--danger)">⚠ ' + esc(r.hata) + '</div>';
+            var dz = r.dizin || {};
+            var durum = dz.calisiyor ? 'dizin yenileniyor · ' + ksSayi(dz.taranan || 0) + ' dosya tarandı'
+                : (dz.ts ? ksSayi(dz.sayi || 0) + ' dosya · dizin ' + ksTarihKisa(dz.ts.slice(0, 10)) + ' ' + dz.ts.slice(11, 16) : 'dizin henüz kurulmadı');
+            bas += '<span class="not ks-etiket">' + (dz.calisiyor ? '<span class="spinner"></span>' : '') + esc(durum) + ' <button type="button" class="btn btn-ghost ks-kucuk" onclick="ksDizinYenile()"' + (dz.calisiyor ? ' disabled' : '') + '>🔄 Dizini yenile</button></span></div>';
+            var uyari = dz.hata ? '<div class="ks-panel-not" style="color:var(--danger)">⚠ ' + esc(dz.hata) + (panelAdmin() ? ' — sunucu bu klasörü göremiyorsa aşağıdan yolu değiştirin.' : '') + '</div>' : '';
+            var o = _ks.onizleme;
+            var satir = function (x) {
+                return '<div class="ks-rs' + (o && o.id === x.id ? ' aktif' : '') + (x.eski ? ' eski' : '') + '">' +
+                    '<div class="ks-rs-ikon">' + esc(x.uzanti.slice(1).toUpperCase()) + '</div>' +
+                    '<div class="ks-rs-bilgi"><b>' + esc(x.ad) + '</b><span>' + esc(x.klasor || '/') + ' · ' + ksTarihKisa(x.tarih) + ' · ' + ksBoyut(x.boyut) + (x.eski ? ' · eski / arşiv' : '') + '</span></div>' +
+                    '<div class="ks-rs-eylem">' + (x.tarayicida ? '<button type="button" class="btn btn-primary ks-kucuk" data-ad="' + esc(x.ad) + '" onclick="ksResimGoster(' + x.id + ', this.dataset.ad, true)">Görüntüle</button>' : '') +
+                    '<a class="btn btn-ghost ks-kucuk" href="' + esc(ksResimUrl(x.id, x.ad)) + '" target="_blank" rel="noopener" title="' + (x.tarayicida ? 'Yeni sekmede aç' : 'İndir') + '">' + (x.tarayicida ? '↗' : 'İndir') + '</a></div></div>';
+            };
+            var tam = r.tam || [], benzer = r.benzer || [];
+            var h = bas + uyari;
+            if (!tam.length && !benzer.length) {
+                h += '<div class="ks-bos">' + (dz.calisiyor && !dz.ts ? 'Dizin ilk kez kuruluyor (birkaç dakika sürer) — bitince resimler burada görünür.' : '"' + esc(d.kod) + '" için teknik resim bulunamadı.') + '</div>';
+            } else {
+                h += '<div class="ks-rs-liste">';
+                if (tam.length) h += '<div class="ks-rs-grup">Bu kodun resmi</div>' + tam.map(satir).join('');
+                else h += '<div class="ks-rs-grup">Bu kodun kendi resmi yok — aynı taban kodun varyantları</div>';
+                if (benzer.length) h += (tam.length ? '<div class="ks-rs-grup">Benzer kodlar (' + esc(r.taban || '') + '…)</div>' : '') + benzer.map(satir).join('');
+                h += '</div>';
+            }
+            if (o && tam.concat(benzer).some(function (x) { return x.id === o.id; })) {
+                h += '<div class="ks-onizleme" id="ks-onizleme"><div class="ks-panel-bas"><h4>' + esc(o.ad) + '</h4><span class="not ks-etiket"><a href="' + o.url + '" target="_blank" rel="noopener">Yeni sekmede aç ↗</a>' +
+                    '<button type="button" class="btn btn-ghost ks-kucuk" onclick="ksOnizlemeKapat()">Kapat ✕</button></span></div>' +
+                    '<iframe src="' + o.url + '" title="' + esc(o.ad) + '"></iframe></div>';
+            }
+            if (panelAdmin()) {
+                h += '<details class="ks-ayar"><summary>⚙ Resim klasörü (yönetici)</summary><div class="ks-ayar-ic"><textarea id="ks-kok" rows="2" spellcheck="false">' + esc((r.kokler || []).join('\n')) + '</textarea>' +
+                    '<div class="ks-etiket"><button type="button" class="btn btn-primary ks-kucuk" onclick="ksDizinYenile(true)">Kaydet ve dizini kur</button>' +
+                    '<span class="not">Her satıra bir klasör. Sunucu servisi paylaşımı bu yoldan görmeli: eşlenmiş sürücü harfi (Z:) değil, \\\\sunucu\\paylaşım biçimi.</span></div></div></details>';
+            }
+            return h;
+        }
+        // Klavye: kod sorgu açıkken 1 3 9 2 6 R sekme, / arama kutusu (yazı kutusundayken çalışmaz)
+        document.addEventListener('keydown', function (e) {
+            if (aktifSayfa !== 'kod-sorgu' || e.ctrlKey || e.metaKey || e.altKey) return;
+            var t = e.target, tag = (t && t.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+            if (e.key === '/') { e.preventDefault(); var i = document.getElementById('ks-kod'); if (i) { i.focus(); i.select(); } return; }
+            if (!_ks.veri || !_ks.veri.bulundu) return;
+            var k = String(e.key || '').toUpperCase();
+            if (KS_SEKMELER.some(function (s) { return s[0] === k; })) { e.preventDefault(); ksSekme(k); }
+        });
 
         // ═══════════════════════════════════════════════════════
         // LOKASYON & BÖLÜM

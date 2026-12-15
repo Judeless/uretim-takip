@@ -22,6 +22,12 @@ import kaynak_plan_kontrol as kp
 DURUM_AD = {'10': 'OPR', '40': 'Launch', '45': 'Launch (TK1)', '50': 'Launch (TK1)'}
 GGI_DEPOLAR = ('01D', 'MDT')          # 07-10-01 ekranındaki G GI (bkz. kp.stok_ggi)
 HAYALI_SEVIYE = 3
+# KAYIP DEPO (kullanıcı 2026-12-15: "kod sorgu modülünde 01W stoğunu saymamalıyız"; 2026-09-30
+# plan kuralı). Ekranda görünür ama hiçbir toplama, alt parça stoğuna ya da düşülen eksiye girmez —
+# oto_config'te bir plan profiline eklenmiş olsa bile kod sorguda sayılmaz.
+KAYIP_DEPOLAR = ('01W',)
+# 3=Hareketler (kullanıcı 2026-12-15: "3 ile kodun hareket kayıtlarını da görmeliyim") — BMMAF0
+HAREKET_AD = {'RPR': 'Üretim girişi', 'CFI': 'Üretim teyidi', 'COP': 'Hurda', 'TA': 'Depo transferi'}
 
 
 def kod_normal(kod):
@@ -76,6 +82,46 @@ def musteri_siparisleri(cn, kod, limit=20):
     return {'acik_toplam': toplam, 'satirlar': out}
 
 
+def _parca(v):
+    """AS400 numara parçası: Decimal('26') / 26.0 / ' 26 ' → '26'; boş / 0 → ''."""
+    if v is None:
+        return ''
+    t = str(v).strip()
+    if t.endswith('.0'):
+        t = t[:-2]
+    return '' if t in ('', '0') else t
+
+
+def hareketler(cn, kod, limit=200):
+    """Kodun depo hareketleri (AS400'de 3 seçeneği), en yeni önce: BMMAF0 — tarih, causal, depo →
+    karşı depo, adet, kullanıcı, kayıt (yıl-no/satır), belge (RED2-RENU). limit+1 okunur: daha_var."""
+    kod = kod_normal(kod)
+    if not kp.GUVENLI_KOD.match(kod):
+        return {'satirlar': [], 'daha_var': False}
+    limit = max(1, min(int(limit or 200), 2000))
+    cu = cn.cursor()
+    # Sıralama düz kolonlarla (ifade değil) — BMMAF0'da varsa kod+tarih indeksi kullanılabilsin
+    cu.execute("SELECT MGDSSO, MGDAAO, MGDMMO, MGDGGO, TRIM(MGCACD), TRIM(MGMGCD), TRIM(MGMCCD), MGQTA, "
+               "TRIM(MGUTVA), MGANRE, MGNURE, MGPRRE, MGRED2, MGRENU FROM tkc0301F.BMMAF0 WHERE MGARCD=? "
+               "ORDER BY MGDSSO DESC, MGDAAO DESC, MGDMMO DESC, MGDGGO DESC, MGANRE DESC, MGNURE DESC, MGPRRE DESC "
+               f"FETCH FIRST {limit + 1} ROWS ONLY", [kod])
+    rows = cu.fetchall()
+    out = []
+    for r in rows[:limit]:
+        try:
+            tarih = f'{int(r[0] or 0)}{int(r[1] or 0):02d}-{int(r[2] or 0):02d}-{int(r[3] or 0):02d}'
+        except (TypeError, ValueError):
+            tarih = ''
+        causal = (r[4] or '').strip()
+        kayit = '-'.join(x for x in (_parca(r[9]), _parca(r[10])) if x)
+        belge = '-'.join(x for x in (_parca(r[12]), _parca(r[13])) if x)
+        out.append({'tarih': tarih, 'causal': causal, 'causal_ad': HAREKET_AD.get(causal, ''),
+                    'depo': (r[5] or '').strip(), 'karsi': (r[6] or '').strip(), 'adet': float(r[7] or 0),
+                    'kullanici': (r[8] or '').strip(), 'kayit': kayit + ('/' + _parca(r[11]) if _parca(r[11]) else ''),
+                    'belge': belge})
+    return {'satirlar': out, 'daha_var': len(rows) > limit}
+
+
 def oneriler(conn, q, limit=15):
     """Yazılan parçaya uyan kodlar (yerel kapasite_urun): tam > sonu > başı > içinde.
     Kısa yazım (LTK.685 → 94.LTK.685) ve açıklamada arama da çalışır."""
@@ -103,13 +149,22 @@ def sorgula(cn, kod, sayilan, gosterilen, eksi_dusulen, kisit_disi=(), acilmayan
     """Tek kodun 07-10-01 görünümü. cn: açık ERP bağlantısı (kapatmak çağıranın işi)."""
     t0 = time.time()
     kod = kod_normal(kod)
+    sayilan = tuple(d for d in sayilan if d not in KAYIP_DEPOLAR)
+    eksi_dusulen = tuple(d for d in (eksi_dusulen or ()) if d not in KAYIP_DEPOLAR)
     kart = urun_kartlari(cn, [kod]).get(kod)
     if not kart:
         return {'kod': kod, 'bulundu': False, 'sure_ms': int((time.time() - t0) * 1000)}
 
     ayrinti = depo_durumu(cn, kod)
+    for x in ayrinti:
+        x['sayilmaz'] = x['depo'] in KAYIP_DEPOLAR
     depolar = {x['depo']: x['stok'] for x in ayrinti}
+    sayilan_satir = [x for x in ayrinti if not x['sayilmaz']]
     stok = {'ggi': sum(depolar.get(d, 0) for d in GGI_DEPOLAR),
+            # 01W HARİÇ toplamlar (ekrandaki *** satırı da bunlar)
+            'toplam': {k: sum(x[k] for x in sayilan_satir) for k in ('stok', 'engaged', 'ordered', 'avail')},
+            'kayip': {x['depo']: x['stok'] for x in ayrinti if x['sayilmaz'] and x['stok']},
+            'kayip_depolar': list(KAYIP_DEPOLAR),
             'depolar': {d: q for d, q in sorted(depolar.items()) if q}, 'ayrinti': ayrinti}
     try:
         siparis = musteri_siparisleri(cn, kod)
@@ -147,5 +202,6 @@ def sorgula(cn, kod, sayilan, gosterilen, eksi_dusulen, kisit_disi=(), acilmayan
         'agac': {'durum': s.get('durum'), 'uretilebilir': s.get('uretilebilir'),
                  'kisitlayan': s.get('kisitlayan') or '', 'eksi_var': bool(s.get('eksi_var')),
                  'parcalar': parcalar},
+        'sayilan': list(sayilan),
         'sure_ms': int((time.time() - t0) * 1000),
     }
