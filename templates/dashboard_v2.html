@@ -11207,7 +11207,7 @@ window.__I18N_SOZLUK__ = {
             };
             var tam = r.tam || [], benzer = r.benzer || [];
             var h = '';
-            if (dz.hata) h += '<div class="kt-alt"><b class="kt-neg">' + esc(dz.hata) + '</b>' + (panelAdmin() ? ' — sunucu bu klasörü göremiyorsa aşağıdan yolu değiştirin' : '') + '</div>';
+            if (dz.hata) h += '<div class="kt-alt"><b class="kt-neg">' + esc(dz.hata) + '</b></div>';
             if (!tam.length && !benzer.length) {
                 h += '<div class="kt-alt">' + (dz.calisiyor && !dz.ts ? 'dizin ilk kez kuruluyor (birkaç dakika) — bitince resimler burada görünür' : 'bu kod için teknik resim yok') + '</div>';
             } else {
@@ -11215,7 +11215,7 @@ window.__I18N_SOZLUK__ = {
                 if (benzer.length) h += (tam.length ? '<div class="kt-y kt-grup">Varianti ' + esc(r.taban || '') + '…</div>' : '') + benzer.map(satir).join('');
             }
             h += '<div class="kt-alt">' + (dz.calisiyor ? 'dizin yenileniyor · ' + ksNo(dz.taranan || 0) + ' dosya tarandı'
-                : (dz.ts ? ksNo(dz.sayi || 0) + ' dosya · dizin ' + ksTarihKisa(dz.ts.slice(0, 10)) + ' ' + dz.ts.slice(11, 16) : 'dizin henüz kurulmadı')) + '</div>' +
+                : (dz.ts ? (ksNo(dz.sayi) || '0') + ' dosya · dizin ' + ksTarihKisa(dz.ts.slice(0, 10)) + ' ' + dz.ts.slice(11, 16) : 'dizin henüz kurulmadı')) + '</div>' +
                 '<div class="kt-tus"><button type="button" onclick="ksDizinYenile()"' + (dz.calisiyor ? ' disabled' : '') + '>F5=Dizini yenile</button>' +
                 (o ? '<button type="button" onclick="ksOnizlemeKapat()">F12=Resmi kapat</button>' : '') + '</div>';
             if (panelAdmin()) {

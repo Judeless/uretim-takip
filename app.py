@@ -15965,7 +15965,9 @@ def kod_sorgu_resim_dosya(rid, _ad=None):
         return jsonify({'hata': 'Resim bulunamadı'}), 404
     yol, ad, uz = d
     if not os.path.isfile(yol):
-        return jsonify({'hata': 'Dosya artık yerinde değil — dizini yenileyin'}), 404
+        acik, neden = TR.erisim_sagla(os.path.dirname(yol))     # paylaşım oturumu düştüyse kayıtlı kimlikle yeniden bağlan
+        if not os.path.isfile(yol):
+            return jsonify({'hata': ('Dosya artık yerinde değil — dizini yenileyin' if acik else 'Paylaşıma erişilemiyor: ' + neden)}), 404
     return send_file(yol, mimetype=TR.MIME.get(uz, 'application/octet-stream'),
                      as_attachment=uz not in TR.TARAYICIDA, download_name=ad, max_age=300)
 

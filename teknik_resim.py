@@ -11,12 +11,15 @@ yazılır; arama dizinden, dosya yalnız açılırken paylaşımdan okunur. Dizi
 ilk sorguda arka planda kendiliğinden yenilenir (panelde '🔄 Dizini yenile' de var).
 Kökler oto_config 'teknik_resim.kokler'den (sunucudaki servis hesabı paylaşımı farklı bir
 yoldan görüyorsa panelden değiştirilir). Dosya YOLU istemciden alınmaz: yalnız dizindeki id."""
+import ctypes
+import getpass
 import json
 import os
 import re
 import sqlite3
 import threading
 import time
+from ctypes import wintypes
 from datetime import datetime
 
 VARSAYILAN_KOKLER = (r'\\192.168.1.17\pccad\CADAS400',)
@@ -27,6 +30,124 @@ MIME = dict(TARAYICIDA, **{'.tif': 'image/tiff', '.tiff': 'image/tiff'})
 ESKI = re.compile(r'(?i)(^|[\\/])(old|archivio|provvisori|vecchi[oa]?|obsolet[oie]?)([\\/ ._-]|$)')
 META_ANAHTAR = 'teknik_resim_dizin'
 YENILE_SAAT = 20
+HATA_TEKRAR_DK = 10          # son tarama başarısızsa (paylaşıma girilemedi) bu kadar dakikada bir yeniden dener
+
+# PAYLAŞIM KİMLİĞİ (2026-12-15): sunucuda cofle-app LocalSystem çalışır; CAD paylaşımı ise etki alanı
+# hesabı ister (laptop Z:'yi 'coflenew\...' kayıtlı kimliğiyle açıyor) → servis 'Klasöre erişilemiyor'
+# alıyordu. Kimliği kullanıcı sunucuda sunucu\CAD_Kimlik_Kaydet.bat ile BİR KEZ girer; dosyaya
+# MAKİNE kapsamlı DPAPI ile şifreli yazılır (yalnız o sunucu çözer — laptopa kopyalansa işe yaramaz).
+# Uygulama paylaşıma erişemeyince bu kimlikle WNetAddConnection2 yapar (sürücü harfi yok).
+KIMLIK_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'cad_kimlik.dat')
+
+
+class _BLOB(ctypes.Structure):
+    _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.c_void_p)]
+
+
+class _NETRESOURCE(ctypes.Structure):
+    _fields_ = [('dwScope', wintypes.DWORD), ('dwType', wintypes.DWORD), ('dwDisplayType', wintypes.DWORD),
+                ('dwUsage', wintypes.DWORD), ('lpLocalName', wintypes.LPWSTR), ('lpRemoteName', wintypes.LPWSTR),
+                ('lpComment', wintypes.LPWSTR), ('lpProvider', wintypes.LPWSTR)]
+
+
+def _dpapi(veri, coz):
+    """Makine kapsamlı DPAPI (CRYPTPROTECT_LOCAL_MACHINE): promanage'in şifrelediğini SYSTEM çözebilir."""
+    c32 = ctypes.windll.crypt32
+    k32 = ctypes.windll.kernel32
+    k32.LocalFree.argtypes = [ctypes.c_void_p]
+    tampon = ctypes.create_string_buffer(veri, len(veri))
+    gir = _BLOB(len(veri), ctypes.cast(tampon, ctypes.c_void_p))
+    cik = _BLOB()
+    if coz:
+        ok = c32.CryptUnprotectData(ctypes.byref(gir), None, None, None, None, 0x1, ctypes.byref(cik))
+    else:
+        ok = c32.CryptProtectData(ctypes.byref(gir), 'cofle-cad', None, None, None, 0x1 | 0x4, ctypes.byref(cik))
+    if not ok:
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(cik.pbData, cik.cbData)
+    finally:
+        k32.LocalFree(cik.pbData)
+
+
+def kimlik_yaz(kullanici, sifre, yol=None):
+    yol = yol or KIMLIK_DOSYA
+    os.makedirs(os.path.dirname(yol), exist_ok=True)
+    with open(yol, 'wb') as f:
+        f.write(_dpapi(json.dumps({'k': kullanici, 's': sifre}).encode('utf-8'), False))
+
+
+def kimlik_oku(yol=None):
+    """(kullanici, sifre) ya da None (dosya yok / bu makinede çözülemiyor)."""
+    yol = yol or KIMLIK_DOSYA
+    try:
+        with open(yol, 'rb') as f:
+            d = json.loads(_dpapi(f.read(), True).decode('utf-8'))
+        return d['k'], d['s']
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def kimlik_kullanici():
+    k = kimlik_oku()
+    return k[0] if k else None
+
+
+def paylasim(yol):
+    """UNC yolun paylaşım kökü: \\\\host\\pay\\alt → \\\\host\\pay (UNC değilse None)."""
+    p = str(yol or '').replace('/', '\\')
+    if not p.startswith('\\\\'):
+        return None
+    parca = [x for x in p[2:].split('\\') if x]
+    return '\\\\' + parca[0] + '\\' + parca[1] if len(parca) >= 2 else None
+
+
+def ag_baglan(pay, kullanici, sifre):
+    """WNetAddConnection2 (sürücü harfsiz). 0 = başarılı; değilse Windows hata kodu."""
+    mpr = ctypes.WinDLL('mpr')
+    f = mpr.WNetAddConnection2W
+    f.argtypes = [ctypes.POINTER(_NETRESOURCE), wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+    f.restype = wintypes.DWORD
+    nr = _NETRESOURCE()
+    nr.dwType = 1                                   # RESOURCETYPE_DISK
+    nr.lpRemoteName = pay
+    rc = f(ctypes.byref(nr), sifre, kullanici, 0)
+    if rc == 1219:                                  # aynı sunucuya başka kimlikle açık bağlantı → kapatıp yeniden
+        mpr.WNetCancelConnection2W.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL]
+        mpr.WNetCancelConnection2W(pay, 0, True)
+        rc = f(ctypes.byref(nr), sifre, kullanici, 0)
+    return rc
+
+
+def erisim_tani(yol):
+    """Neden açılamıyor: Windows'un hata metni (ör. 'Kullanıcı adı veya parola yanlış (1326)')."""
+    try:
+        os.listdir(yol)
+        return ''
+    except OSError as e:
+        return f'{e.strerror} ({getattr(e, "winerror", None) or e.errno})'
+
+
+def erisim_sagla(yol):
+    """Klasör açılmıyorsa kayıtlı kimlikle paylaşıma bağlanmayı dener. (açık_mı, açıklama)."""
+    if os.path.isdir(yol):
+        return True, ''
+    pay = paylasim(yol)
+    k = kimlik_oku()
+    if pay and k:
+        rc = ag_baglan(pay, k[0], k[1])
+        if rc == 0 and os.path.isdir(yol):
+            return True, ''
+        if rc:
+            return False, f'{k[0]} ile bağlanılamadı: {ctypes.FormatError(rc).strip()} ({rc})'
+    neden = erisim_tani(yol)
+    if pay and not k:
+        neden += ' · paylaşım kimliği kayıtlı değil — sunucuda sunucu\\CAD_Kimlik_Kaydet.bat'
+    try:
+        hesap = getpass.getuser()
+    except Exception:
+        hesap = '?'
+    return False, f'{neden} · servis hesabı: {hesap}'
 
 _durum = {'calisiyor': False, 'basladi': None, 'taranan': 0, 'kok': ''}
 _kilit = threading.Lock()
@@ -70,8 +191,9 @@ def _tara(kokler):
     """[(anahtar, ad, yol, klasor, uzanti, boyut, mtime)], [hata]. Klasör = köke göre göreli yol."""
     satirlar, hatalar = [], []
     for kok in kokler:
-        if not os.path.isdir(kok):
-            hatalar.append(f'Klasöre erişilemiyor: {kok}')
+        acik, neden = erisim_sagla(kok)
+        if not acik:
+            hatalar.append(f'Klasöre erişilemiyor: {kok} — {neden}')
             continue
         _durum['kok'] = kok
         yigin = [kok]
@@ -146,6 +268,8 @@ def gerekirse_yenile(conn, db_yolu, kokler):
     except ValueError:
         yas = None
     if yas is None or yas >= YENILE_SAAT or list(m.get('kokler') or []) != list(kokler):
+        return arka_planda_yenile(db_yolu, kokler)
+    if not m.get('basarili') and yas * 60 >= HATA_TEKRAR_DK:      # paylaşıma girilemediyse sık dene
         return arka_planda_yenile(db_yolu, kokler)
     return False
 
