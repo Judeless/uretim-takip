@@ -20855,9 +20855,9 @@ def _otonom_vardiya_makineleri(conn, cfg, v):
     bölümlerde (tel, plastik, pres, TK1 montaj, lazer) makine ÜRETİM KAYDINDADIR,
     vardiyanın robot_no'su hat adıdır. Bakımda karşılığı olmayan makine atlanır.
 
-    Bir koda birden çok Forge makinesi bağlı olabilir (2026-12-16: TKMK01 = Manuel
-    Kesim + Manuel Spiral Kesme, bakım ikinci kartı açana kadar; TKCK01'de iptal
-    edilen Halat Kesme 3'ün o günkü kayıtları da Spiral Kesme 3'le birlikte). Eskiden
+    Bir koda birden çok Forge makinesi bağlı olabilir (2026-12-16: TKCK01'de iptal
+    edilen Halat Kesme 3'ün o günkü kayıtları Otomatik Spiral Kesme 3'le birlikte;
+    panelde iki makineyi aynı karta bağlamak da mümkün). Eskiden
     yalnız ilk makine tutuluyordu → aynı vardiyada ikisi de çalıştıysa ikincinin
     üretimi özete girmiyordu."""
     hat = str(v['robot_no'] or '').strip()

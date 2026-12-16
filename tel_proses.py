@@ -209,7 +209,10 @@ TEL_HATLARI = (
 # makine (bakımda TKCK01 ÇİFTLİ SPİRAL-HALAT KESME) → yeni kayıt yalnız 'Otomatik
 # Spiral Kesme 3' ile girilir. Eski kayıtlar (poz. 3) adıyla durur; bakım eşleşmesi
 # TKCK01 olarak kalır (app.BAKIM_VARSAYILAN_ESLESME) — özetleri aynı karta gider.
-TEL_GIZLI_HATLAR = frozenset({'Son Montaj 903', 'Son Montaj 904', 'Halat Kesme 3'})
+# 2026-12-16 (kullanıcı): "manuel spiral kesme masasını da kaldıralım" — bugüne dek tek
+# kayıt (01.09, 30 adet). Kaldırılınca TKMK01'e yalnız 'Manuel Kesim' bağlı kalır.
+TEL_GIZLI_HATLAR = frozenset({'Son Montaj 903', 'Son Montaj 904', 'Halat Kesme 3',
+                              'Manuel Spiral Kesme'})
 
 _SON_NUMARA = re.compile(r'\s*\d+$')
 
