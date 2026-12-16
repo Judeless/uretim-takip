@@ -120,6 +120,14 @@ TEL_HAT_ADIM_ISTISNA = {
 # 12 presin TAMAMI adlandırıldı — geçici 'Kapama 9xx' adları kalktı, gizli hat
 # kalmadı. Kural aynı kalıyor: kod gelince YALNIZ AD değişir, SIRA ASLA.
 #
+# 2026-12-16 SAHA ETİKETLERİ 1..12 OLDU (yukarıdaki saha kodları TARİHTİR):
+# presler modül sırasıyla yeniden etiketlendi → 'Hidrolik Pres N' = cihaz
+# 'Kapama N' = bakım kartı TKHPnn. Eski saha kodu → yeni no aşağıda (geçmiş arıza
+# kayıtlarında eski ad yazıyor; okurken buradan çevrilir).
+ESKI_HIDROLIK_PRES = {5: 1, 12: 2, 4: 3, 30: 4, 28: 5, 29: 6,
+                      21: 7, 19: 8, 20: 9, 27: 10, 25: 11, 26: 12}
+HIDROLIK_PRES_ETIKET_TARIHI = '2026-12-16'
+#
 # SIRA DEĞİŞMEZ — YALNIZ AD DEĞİŞTİ: pozisyon = uretim_kayitlari.istasyon.
 # Liste kısaltılsaydı Son Montaj hatları 19..22'den 13..16'ya kayar ve yazılmış
 # kayıtlar başka hattı göstermeye başlardı. Yeni hat HEP SONA eklenir.
@@ -140,10 +148,12 @@ TEL_HATLARI = (
     # Cihaz adlari (firmware 'Kapama 1..12') DEGISMEDI, yeniden flash GEREKMEZ;
     # esleme app._KAPAMA_SAHA_CIHAZ'da. Yan fayda: hat ve cihaz adlari artik
     # birbirine benzemiyor, eski 'Kapama 12 hem hat hem cihaz' karisikligi bitti.
-    + ['Hidrolik Pres 5', 'Hidrolik Pres 12', 'Hidrolik Pres 4',
-       'Hidrolik Pres 30', 'Hidrolik Pres 28', 'Hidrolik Pres 29']
-    + ['Hidrolik Pres 21', 'Hidrolik Pres 19', 'Hidrolik Pres 20',
-       'Hidrolik Pres 27', 'Hidrolik Pres 25', 'Hidrolik Pres 26']
+    # YENİ ETİKETLER 1..12 (kullanıcı 2026-12-16): "otonom bakımla ilgili pres
+    # numaralarını 1'den 12'ye kadar olacak şekilde düzelttirdim hatlarda".
+    # Yeni no = sayaç modülü sırası = bakım kartı TKHPnn (Pres Hattı 1 = TKHP01-03 …
+    # Pres Hattı 4 = TKHP10-12). Eski saha kodu → yeni no: ESKI_HIDROLIK_PRES.
+    # POZİSYON AYNI (istasyon 7..18) → geçmiş kayıtlar aynı fiziksel presi gösterir.
+    + ['Hidrolik Pres %d' % i for i in range(1, 13)]
     # SON MONTAJ 2 HATTA DÜŞTÜ (kullanıcı 2026-08-20): sahada bu iş 4 ve 5 numaralı
     # buton modülleriyle yapılıyor (eski YF modülü son montaja taşındı) → hat adı
     # BUTON NUMARASINI taşır; operatör masasının üstünde yazan numarayı seçer
@@ -194,7 +204,12 @@ TEL_HATLARI = (
 # POZİSYONLARI listede DURUR (istasyon numaraları kaymasın). Adı verilince
 # yalnız ADI değiştirilip buradan çıkarılır.
 # 2026-08-20: son montaj 4 slottan 2'ye düştü, kalan iki slot burada.
-TEL_GIZLI_HATLAR = frozenset({'Son Montaj 903', 'Son Montaj 904'})
+# 2026-12-16 (kullanıcı): "halat kesme 3 hattını da iptal edelim. böylelikle 1 makineyi
+# 2 hatta tanımlamış olmayacağız." Halat Kesme 3 ile Otomatik Spiral Kesme 3 aynı
+# makine (bakımda TKCK01 ÇİFTLİ SPİRAL-HALAT KESME) → yeni kayıt yalnız 'Otomatik
+# Spiral Kesme 3' ile girilir. Eski kayıtlar (poz. 3) adıyla durur; bakım eşleşmesi
+# TKCK01 olarak kalır (app.BAKIM_VARSAYILAN_ESLESME) — özetleri aynı karta gider.
+TEL_GIZLI_HATLAR = frozenset({'Son Montaj 903', 'Son Montaj 904', 'Halat Kesme 3'})
 
 _SON_NUMARA = re.compile(r'\s*\d+$')
 

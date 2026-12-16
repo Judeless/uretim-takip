@@ -635,16 +635,10 @@ TK1_ROBOT_NOLARI = ({'YF1', 'Pull', 'Push-Pull', 'Iveco', 'LF-LFP',
 # SAĞ = FIRMWARE'DEKİ CİHAZ ADI ('Kapama N') — cihaz adları DEĞİŞMEDİ, yeniden
 # flash gerekmez. Adlar artık birbirine benzemediği için eski "'Kapama 12' hem
 # hat hem cihaz" karışıklığı da kalmadı.
-_KAPAMA_SAHA_CIHAZ = {
-    # Modül 1-2 (2026-08-18)
-    'Hidrolik Pres 5':  'Kapama 1',   'Hidrolik Pres 12': 'Kapama 2',
-    'Hidrolik Pres 4':  'Kapama 3',   'Hidrolik Pres 30': 'Kapama 4',
-    'Hidrolik Pres 28': 'Kapama 5',   'Hidrolik Pres 29': 'Kapama 6',
-    # Modül 3-4 (2026-08-19) — 12 presin tamamı adlandırıldı, gizli hat kalmadı
-    'Hidrolik Pres 21': 'Kapama 7',   'Hidrolik Pres 19': 'Kapama 8',
-    'Hidrolik Pres 20': 'Kapama 9',   'Hidrolik Pres 27': 'Kapama 10',
-    'Hidrolik Pres 25': 'Kapama 11',  'Hidrolik Pres 26': 'Kapama 12',
-}
+# 2026-12-16: presler modül sırasıyla 1..12 diye yeniden etiketlendi → hat no =
+# cihaz no ('Hidrolik Pres 3' → 'Kapama 3'). Eski saha kodları (5, 12, 4, 30 …)
+# tel_proses.ESKI_HIDROLIK_PRES'te; pozisyon (istasyon 7..18) değişmedi.
+_KAPAMA_SAHA_CIHAZ = {f'Hidrolik Pres {i}': f'Kapama {i}' for i in range(1, 13)}
 # TK1 BUTON MODÜLLERİ: buton etiketi → firmware robot_no (kullanıcı 2026-08-19).
 # Modüller 'TK1-M1..M7' / 'YF1' olarak flash'lı; sahadaki butonlar MONTAJ - 1..5
 # diye etiketlendi. Yeniden flash GEREKMEZ, eşleme burada.
@@ -717,12 +711,25 @@ ISLEME_ETIKET = {'TKMA12': 'Otomatik Matkap Tezgahı 1', 'TKMA13': 'Otomatik Mat
                  'TKMA14': 'Otomatik Matkap Tezgahı 3', 'TKMA03': 'Matkap', 'TKMA04': 'Matkap'}
 # Seçim / eşleştirme listelerinden kaldırılan eski makine adları — (lokasyon, ad).
 # Kayıtları silinmez; yalnız yeni vardiyada seçilemez ve eşleştirme panelinde görünmez.
-KALDIRILAN_MAKINELER = frozenset({('TK2', 'Tezgah 1')})
+# 2026-12-16 (kullanıcı): "iveco masasını kaldır. öyle bir hat yok." — TK1 mobilin
+# 'Masa / Hat Değiştir' listesinde kalmıştı (5 vardiya, son 26.10); bayat bakım
+# eşleşmesi (Iveco → TKMM01) açılışta silinir (database.init_db).
+# 'Kapama 1' (TK1): makine değil SAYAÇ CİHAZI adı — tel 'Proses / Makine Değiştir'
+# eski listesi 7 vardiyayı (son 11.11) bu adla açtırmıştı; o düğme de kapatıldı.
+KALDIRILAN_MAKINELER = frozenset({('TK2', 'Tezgah 1'), ('TK1', 'Iveco'), ('TK1', 'Kapama 1')})
 _BAKIM_KOD_RE = re.compile(r'TK[A-Z]{2}\d{2}')
 # Kod içi VARSAYILAN eşleşme — sunucudaki bakim_config.json'da yoksa da geçerli olsun
 # diye (EN DÜŞÜK öncelik: panel > ayar dosyası > bu). 9. robot (kullanıcı 2026-12-02:
 # "kaynak hattında 9. robotu oluşturup onu da eşle").
-BAKIM_VARSAYILAN_ESLESME = {'ABB9': 'TKRK09'}
+BAKIM_VARSAYILAN_ESLESME = {'ABB9': 'TKRK09',
+                            # TK1 hidrolik presler (kullanıcı 2026-12-16): sahadaki yeni
+                            # etiket N = bakım kartı TKHPnn (Pres Hattı 1 = TKHP01-03 …
+                            # Pres Hattı 4 = TKHP10-12). Panelde başka kod seçilirse o geçer.
+                            **{f'Hidrolik Pres {i}': f'TKHP{i:02d}' for i in range(1, 13)},
+                            # Halat Kesme 3 İPTAL (2026-12-16, tel_proses.TEL_GIZLI_HATLAR):
+                            # Otomatik Spiral Kesme 3 ile aynı makine — eski/açık kayıtları
+                            # yine TKCK01 özetine girsin (panel satırı silinse de).
+                            'Halat Kesme 3': 'TKCK01'}
 
 
 def kaynak_istasyon_sayisi(robot_no):
@@ -3823,13 +3830,24 @@ def vardiya_hat_degistir(vid):
     try:
         c = conn.cursor()
         v = c.execute(
-            "SELECT COALESCE(bolum,'kaynak') as bolum, robot_no, durum FROM vardiyalar WHERE id=?",
+            "SELECT COALESCE(bolum,'kaynak') as bolum, robot_no, durum, "
+            "       COALESCE(lokasyon,'TK2') as lokasyon FROM vardiyalar WHERE id=?",
             (vid,)
         ).fetchone()
         if not v:
             return jsonify({'hata': 'Vardiya bulunamadı'}), 404
         if v['durum'] == 'kapali':
             return jsonify({'hata': 'Kapalı vardiyanın hattı değiştirilemez'}), 400
+        # TK1 MONTAJ (2026-12-16): masa ÜRETİM KAYDINDA seçilir, vardiya hattı sabit
+        # ('TK1 Montaj'). Eski mobil listesi (LF-LFP / Iveco / TK1-M…) vardiyayı sabit
+        # hattan koparıyordu — 'Iveco' vardiyaları (5 adet, son 26.10) buradan doğdu.
+        if (v['lokasyon'] == 'TK1' and v['bolum'] == 'montaj'
+                and yeni_robot != TK1_MONTAJ_SABIT_HAT):
+            return jsonify({'hata': 'TK1 montajda masa üretim kaydında seçilir'}), 400
+        # TEL (2026-12-16, aynı sebep): makine üretim kaydında seçilir, vardiya hattı
+        # 'Tel Üretimi'. Eski liste ('Kapama 1' …) 11.11'de bir vardiyayı hattan koparmıştı.
+        if v['bolum'] == 'tel' and yeni_robot != TEL_SABIT_HAT:
+            return jsonify({'hata': 'Telde makine üretim kaydında seçilir'}), 400
 
         eski_robot = v['robot_no']
         if yeni_robot == eski_robot:
@@ -6579,6 +6597,12 @@ def kayit_hatlari_api():
     hatlar = [{'no': i + 1, 'ad': ad, 'adim': tel_hat_adimi(ad) or ''}
               for i, ad in enumerate(HAT_MAKINELERI.get(sh, []))
               if ad not in GIZLI_HATLAR] if sh else []
+    # GİZLİ ama KAYDI OLAN hatlar (2026-12-16: iptal edilen 'Halat Kesme 3'): seçim
+    # listesine GİRMEZ; mobil yalnız o hatta yazılmış ESKİ kaydı düzenlerken adını
+    # göstermek için kullanır (yoksa seçici boş görünürdü).
+    gizli = [{'no': i + 1, 'ad': ad}
+             for i, ad in enumerate(HAT_MAKINELERI.get(sh, []))
+             if ad in GIZLI_HATLAR] if sh else []
     # TEL: LİSTE SIRASI ≠ POZİSYON (kullanıcı 2026-08-20). Yeni makine listenin
     # SONUNA eklenir (pozisyon = istasyon no, asla kaymamalı) ama operatör onu
     # kendi proses adımının yanında görmeli — 'Soyma' kesimin altında, dropdown'ın
@@ -6587,7 +6611,7 @@ def kayit_hatlari_api():
     if bolum == 'tel':
         _sira = {a: i for i, a in enumerate(TEL_ADIMLARI)}
         hatlar.sort(key=lambda h: (_sira.get(h['adim'], len(_sira)), h['no']))
-    resp = jsonify({'sabit_hat': sh, 'etiket': etiket, 'hatlar': hatlar})
+    resp = jsonify({'sabit_hat': sh, 'etiket': etiket, 'hatlar': hatlar, 'gizli': gizli})
     resp.headers['Cache-Control'] = 'no-store'
     return resp
 
@@ -19440,6 +19464,8 @@ def _bakim_katalog(conn, lokasyon=None, onekler=None):
 #     TKHK01 KAYNAKLI · TKHK02 PİSTONLU · TKCK01-02 ÇİFTLİ · TKSK01-02 SPİRAL
 #   · bizde 'Hidrolik Pres 12' (saha etiketi), bakımda TKHP01..TKHP47 hepsi
 #     aynı adla, yalnız birim yolu ('TK 1 Pres Hattı 2') ayırıyor
+#     (2026-12-16: etiketler 1..12 oldu, 'Hidrolik Pres N' = TKHPnn varsayılan
+#     eşleşmesiyle çözülür — eşleşme gruptan ÖNCE bakıldığı için soru çıkmaz)
 # Merkezi bir eşleşme uydurmak yanlış makineye iş emri açardı; makinenin
 # başındaki kişi hangisi olduğunu bilir. Tek makinelik alanlar (Tüp Kesme →
 # TKTK01, Manuel Kesim → TKMK01, Soyma → TKHS01) BURAYA GİRMEZ: eşleşmeleri
@@ -20082,7 +20108,9 @@ def _ariza_makine_listesi(lokasyon):
                 "SELECT DISTINCT robot_no FROM vardiyalar "
                 "WHERE COALESCE(lokasyon,'TK2')=? AND robot_no IS NOT NULL "
                 "  AND tarih >= date('now','localtime','-90 day') ORDER BY robot_no", (lok,)):
-            if r['robot_no'] and r['robot_no'] not in adlar:
+            # Kaldırılan makineler (Iveco, Tezgah 1) eski vardiyalarıyla geri gelmesin
+            if (r['robot_no'] and r['robot_no'] not in adlar
+                    and (lok, r['robot_no']) not in KALDIRILAN_MAKINELER):
                 adlar.append(r['robot_no'])
     except Exception as e:
         print(f'[ARIZA] makine listesi (vardiya) okunamadi: {e}')
@@ -20242,8 +20270,8 @@ def bakim_eslesme_liste():
     makineler.sort(key=lambda m: (m['bolum'], -m['kullanim'], m['ad']))
     # PASİF KARTLAR DA LİSTELENİR (2026-11-30): TK1 hidrolik preslerin bakımdaki 52
     # kartından yalnız 13'ü aktif (TKHP01-06, 13-18, 47 — bakımın teyidi). Forge'daki
-    # pres numarası (Hidrolik Pres 12, 19…) TKHP numarası DEĞİL; doğru kart saha
-    # etiketinden okunur. Pasif kart SEÇİLEMEZ (bakım pasif makinede formu 409 ile
+    # pres numarası 2026-12-16'ya kadar (Hidrolik Pres 12, 19…) TKHP numarası DEĞİLDİ;
+    # artık etiket 1..12 = TKHP01..12 (BAKIM_VARSAYILAN_ESLESME). Pasif kart SEÇİLEMEZ (bakım pasif makinede formu 409 ile
     # reddeder) ama görünür: etikette pasif kod çıkarsa "bakımda aktif edilmeli".
     def _dogal(s):
         return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', s or '')]
@@ -20817,9 +20845,21 @@ def _otonom_hat_makineleri(hat):
 
 
 def _otonom_vardiya_kodlari(conn, cfg, v):
-    """Vardiyanın makineleri → {bakim_kodu: forge_makine}. Sabit hatlı
+    """Vardiyanın makineleri → {bakim_kodu: forge_makine} (koda bağlı İLK makine;
+    ekranda gösterilecek ad). Tam liste için _otonom_vardiya_makineleri."""
+    return {k: ms[0] for k, ms in _otonom_vardiya_makineleri(conn, cfg, v).items()}
+
+
+def _otonom_vardiya_makineleri(conn, cfg, v):
+    """Vardiyanın makineleri → {bakim_kodu: [forge_makine, …]}. Sabit hatlı
     bölümlerde (tel, plastik, pres, TK1 montaj, lazer) makine ÜRETİM KAYDINDADIR,
-    vardiyanın robot_no'su hat adıdır. Bakımda karşılığı olmayan makine atlanır."""
+    vardiyanın robot_no'su hat adıdır. Bakımda karşılığı olmayan makine atlanır.
+
+    Bir koda birden çok Forge makinesi bağlı olabilir (2026-12-16: TKMK01 = Manuel
+    Kesim + Manuel Spiral Kesme, bakım ikinci kartı açana kadar; TKCK01'de iptal
+    edilen Halat Kesme 3'ün o günkü kayıtları da Spiral Kesme 3'le birlikte). Eskiden
+    yalnız ilk makine tutuluyordu → aynı vardiyada ikisi de çalıştıysa ikincinin
+    üretimi özete girmiyordu."""
     hat = str(v['robot_no'] or '').strip()
     lok = (v['lokasyon'] or 'TK2').upper()
     adlar = []
@@ -20839,8 +20879,8 @@ def _otonom_vardiya_kodlari(conn, cfg, v):
     out = {}
     for m in adlar:
         kod = (_bakim_kodu(cfg, m, lok, conn) or '').strip().upper()
-        if kod and kod not in out:
-            out[kod] = m
+        if kod and m not in out.setdefault(kod, []):
+            out[kod].append(m)
     return out
 
 
@@ -20861,13 +20901,14 @@ def _otonom_ozet(conn, cfg, kod, tarih, vno):
     for v in conn.execute("SELECT * FROM vardiyalar WHERE tarih=? ORDER BY id", (tarih,)).fetchall():
         if _otonom_vardiya_no(v['vardiya_turu']) != vno:
             continue
-        kodlar = _otonom_vardiya_kodlari(conn, cfg, v)
+        kodlar = _otonom_vardiya_makineleri(conn, cfg, v)
         if kod not in kodlar:
             continue
         lok = lok or (v['lokasyon'] or 'TK2').upper()
-        mak, hat = kodlar[kod], str(v['robot_no'] or '').strip()
-        if mak not in makineler:
-            makineler.append(mak)
+        maklar, hat = kodlar[kod], str(v['robot_no'] or '').strip()
+        for mak in maklar:
+            if mak not in makineler:
+                makineler.append(mak)
         if (v['durum'] or '') != 'kapali':
             acik = True
         ad = str(v['operator_adi'] or '').strip()
@@ -20875,9 +20916,10 @@ def _otonom_ozet(conn, cfg, kod, tarih, vno):
             operatorler.append(ad)
         _hm = _otonom_hat_makineleri(hat)
         if _hm:
-            _ist = _hm.index(mak) + 1 if mak in _hm else 0
-            kayitlar = conn.execute("SELECT * FROM uretim_kayitlari WHERE vardiya_id=? AND istasyon=?",
-                                    (v['id'], _ist)).fetchall()
+            _istler = [_hm.index(m) + 1 for m in maklar if m in _hm] or [0]
+            kayitlar = conn.execute(
+                "SELECT * FROM uretim_kayitlari WHERE vardiya_id=? AND istasyon IN (%s)"
+                % ','.join('?' * len(_istler)), (v['id'], *_istler)).fetchall()
             for k in kayitlar:
                 b = _ts_parse(k['baslangic_ts'])
                 s = _ts_parse(k['bitis_ts']) if k['bitis_ts'] else datetime.now()

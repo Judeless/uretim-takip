@@ -9894,12 +9894,14 @@ window.__I18N_SOZLUK__ = {
         // 2026-08-26 (kullanıcı): kapama presleri 'Hidrolik Pres N' (etiket
         // numaraları korundu), otomat 'Otomatik Pres Makinesi'. SIRA DEĞİŞMEDİ —
         // pozisyon = uretim_kayitlari.istasyon.
+        // 2026-12-16: presler sahada 1..12 diye yeniden etiketlendi (modül sırası,
+        // eski 5→1, 12→2, 4→3, 30→4 … 26→12); pozisyon aynı, yalnız ad değişti.
         var TEL_HATLARI = ['Halat Kesme 1', 'Halat Kesme 2', 'Halat Kesme 3',
                            'Yarı Otomatik 1', 'Yarı Otomatik 2', 'Otomatik Pres Makinesi',
-                           'Hidrolik Pres 5', 'Hidrolik Pres 12', 'Hidrolik Pres 4',
-                           'Hidrolik Pres 30', 'Hidrolik Pres 28', 'Hidrolik Pres 29',
-                           'Hidrolik Pres 21', 'Hidrolik Pres 19', 'Hidrolik Pres 20',
-                           'Hidrolik Pres 27', 'Hidrolik Pres 25', 'Hidrolik Pres 26',
+                           'Hidrolik Pres 1', 'Hidrolik Pres 2', 'Hidrolik Pres 3',
+                           'Hidrolik Pres 4', 'Hidrolik Pres 5', 'Hidrolik Pres 6',
+                           'Hidrolik Pres 7', 'Hidrolik Pres 8', 'Hidrolik Pres 9',
+                           'Hidrolik Pres 10', 'Hidrolik Pres 11', 'Hidrolik Pres 12',
                            'Son Montaj 4', 'Son Montaj 5',       // sahadaki buton numaralari
                            'Son Montaj 903', 'Son Montaj 904',   // kullanilmiyor (gizli)
                            'Otomatik Hazırlık',                  // 2026-08-19
@@ -9907,7 +9909,8 @@ window.__I18N_SOZLUK__ = {
                            // 2026-08-21 spiral kesme makineleri (adim: Halat Kesme)
                            'Otomatik Spiral Kesme 1', 'Otomatik Spiral Kesme 2',
                            'Otomatik Spiral Kesme 3', 'Manuel Spiral Kesme',
-                           'Ön Hazırlık 1', 'Ön Hazırlık 2'];   // 2026-08-27
+                           'Ön Hazırlık 1', 'Ön Hazırlık 2',    // 2026-08-27
+                           'Tüp Kesme'];                         // 2026-09-07 (tel_proses ile eşitlendi)
         // Sabit hat adı → o hattın makine/alt-hat listesi (app.HAT_MAKINELERI'nin eşi).
         var HAT_MAKINELERI = {
             'Pres Abkant': PRES_MAKINELERI,

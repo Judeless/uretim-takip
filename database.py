@@ -685,6 +685,10 @@ def init_db(_ikinci_tur=False):
             PRIMARY KEY (forge_makine, lokasyon)
         )
     ''')
+    # 2026-12-16 (kullanıcı): "iveco masasını kaldır. öyle bir hat yok." — panelde bayat
+    # kalan Iveco → TKMM01 satırı (Son Montaj 4'ün kartını paylaşıyordu). Iveco artık
+    # app.KALDIRILAN_MAKINELER'de → panelde görünmez, elle kaldırılamazdı. Tekrar zararsız.
+    c.execute("DELETE FROM bakim_makine_eslesme WHERE lokasyon='TK1' AND lower(forge_makine)='iveco'")
 
     # ── OTONOM BAKIM (Halil Bilgin v1.9.3/v1.9.4, 2026-10-19) ──────────────
     # Vardiya sonunda bakima giden uretim ozeti: anahtar bakim tarafinda da

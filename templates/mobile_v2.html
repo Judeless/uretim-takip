@@ -4464,7 +4464,8 @@ window.__I18N_SOZLUK__ = {
     function kayitHatAdi() {
       if (!_kayitHat) return '';
       var no = parseInt((document.getElementById('d-kayit-hat') || {}).value || 0) || 0;
-      var bul = (_kayitHat.hatlar || []).filter(function (h) { return h.no === no; })[0];
+      var bul = (_kayitHat.hatlar || []).concat(_kayitHat.gizli || [])
+        .filter(function (h) { return h.no === no; })[0];
       return bul ? bul.ad : '';
     }
 
@@ -5095,7 +5096,12 @@ window.__I18N_SOZLUK__ = {
         var hatBtn = document.getElementById('c-hat-degistir-btn');
         if (hatBtn) {
           var hatBolum = d.vardiya.bolum || secilenBolum || 'kaynak';
-          var _hatDegisebilir = (hatBolum === 'montaj' || hatBolum === 'tel');
+          // SABİT HATLI VARDİYA (2026-12-16): TK1 montajda masa, telde makine ÜRETİM
+          // KAYDINDA seçilir; vardiya hattı sabit ('TK1 Montaj' / 'Tel Üretimi') → buton yok.
+          // Eski listeleri (Iveco, Kapama 1 …) vardiyayı sabit hattan koparıyordu.
+          var _sabitHatli = (hatBolum === 'montaj' && LOKASYON === 'TK1' && d.vardiya.robot_no === 'TK1 Montaj')
+                            || (hatBolum === 'tel' && d.vardiya.robot_no === 'Tel Üretimi');
+          var _hatDegisebilir = (hatBolum === 'montaj' || hatBolum === 'tel') && !_sabitHatli;
           hatBtn.style.display =
             (_hatDegisebilir && d.vardiya.durum !== 'kapali') ? 'inline-block' : 'none';
           hatBtn.textContent = (hatBolum === 'tel') ? '🔀 Proses / Makine Değiştir' : '🔀 Masa / Hat Değiştir';
@@ -5998,7 +6004,9 @@ window.__I18N_SOZLUK__ = {
       // Operatör 'Kapama 1' → 'Kapama 3' geçişini vardiyayı kapatmadan yapar.
       var _bolumSimdi = (aktifVardiyaData && aktifVardiyaData.bolum) || secilenBolum || '';
       if (_bolumSimdi === 'tel') {
-        fetch('/api/robotlar?bolum=tel').then(function (r) { return r.json(); }).then(function (list) {
+        // 2026-12-16: makine üretim kaydında seçilir; eski bir hat adında kalmış vardiya
+        // yalnız sabit hatta ('Tel Üretimi') geri dönebilir (sunucu da bunu zorlar).
+        Promise.resolve(['Tel Üretimi']).then(function (list) {
           var h = (list || []).map(function (ad) {
             return '<option value="' + ad + '">' + ad + '</option>';
           }).join('');
@@ -6012,15 +6020,10 @@ window.__I18N_SOZLUK__ = {
         return;
       }
       if (_lok === 'TK1') {
-        // Pull / Push-Pull ÇIKARILDI (2026-08-04): tel ürünü adları, montaj hattı değil.
-        // Mevcut vardiyası bu isimlerdeyse aşağıdaki "listede yoksa başa ekle" kuralı
-        // onu yine gösterir — eski kayıtla çalışan operatör kilitlenmez.
-        ['LF-LFP', 'Iveco'].forEach(function (h) {
-          _hatlar.push({ v: h, t: h });
-        });
-        for (var t = 1; t <= 7; t++) {
-          _hatlar.push({ v: 'TK1-M' + t, t: 'TK1-M' + t + ' Masası (sayaçlı)' });
-        }
+        // 2026-12-16: TK1 montajda masa ÜRETİM KAYDINDA seçilir; eski hat adları
+        // (LF-LFP / Iveco / TK1-M…) KALDIRILDI ("öyle bir hat yok"). Eski bir hatta
+        // kalmış vardiya yalnız sabit hatta geri dönebilir (sunucu da bunu zorlar).
+        _hatlar.push({ v: 'TK1 Montaj', t: 'TK1 Montaj' });
       } else {
         for (var i = 1; i <= 12; i++) _hatlar.push({ v: 'M' + i, t: 'M' + i + ' Hattı' });
       }
@@ -6169,7 +6172,17 @@ window.__I18N_SOZLUK__ = {
       kayitHatYukle(function () {
         var khSel = document.getElementById('d-kayit-hat');
         if (khSel && kayitHatliBolum()) {
-          khSel.value = String(parseInt(istasyon || 0) || 0);
+          var _ist = String(parseInt(istasyon || 0) || 0);
+          khSel.value = _ist;
+          // İptal edilmiş hatta yazılmış ESKİ kayıt (2026-12-16: Halat Kesme 3): seçim
+          // listesinde yok → adı geçici seçenek olarak eklenir, kayıt aynı hatta kalır.
+          var _gz = ((_kayitHat && _kayitHat.gizli) || []).filter(function (h) { return String(h.no) === _ist; })[0];
+          if (khSel.value !== _ist && _gz) {
+            var _op = document.createElement('option');
+            _op.value = _ist; _op.textContent = _gz.ad;
+            khSel.appendChild(_op);
+            khSel.value = _ist;
+          }
           telEkOnizleme();
         }
       });
