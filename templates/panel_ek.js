@@ -245,3 +245,42 @@
             try { var d = await ekGonder('/api/sistem/yedek_ayar', { ikinci_klasor: ekDeger('sd-ikinci') }); toast(d.mesaj, 'ok'); sdYukle(); }
             catch (e) { toast(e.message, 'err'); }
         }
+
+        // ── EKRAN İZİNLERİ (Andon Ayarları; yalnız yönetici) ──
+        var _ei = { kapi: false, ekranlar: [] };
+        var EI_SAYFA = { '/andon': 'Robot Kaynak', '/andon_montaj': 'Montaj', '/andon_metal': 'Metal Enjeksiyon', '/andon_tk1': 'TK1', '/andon_tv': 'Andon' };
+        async function eiYukle() {
+            var kart = document.getElementById('ei-kart');
+            if (!kart || !panelAdmin()) return;
+            kart.style.display = '';
+            try { _ei = await ekIste('/api/ekran_izinleri'); } catch (e) { ekYaz('ei-durum', e.message); return; }
+            var durum = document.getElementById('ei-durum');
+            durum.textContent = _ei.kapi ? 'Şu an andonu yalnız onaylı ekranlar görüyor.' : 'Şu an adresi bilen herkes andonu görebiliyor.';
+            durum.style.color = _ei.kapi ? 'var(--success)' : 'var(--danger)';
+            var dugme = document.getElementById('ei-kapi');
+            dugme.textContent = _ei.kapi ? 'Sınırlamayı kaldır' : 'Yalnız onaylı ekranlar görsün';
+            dugme.className = _ei.kapi ? 'btn btn-outline' : 'btn btn-primary';
+            document.getElementById('ei-liste').innerHTML = _ei.ekranlar.map(function (x) {
+                return '<tr><td style="font-weight:800;font-size:1rem">' + esc(x.kod) + '</td><td>' + esc(EI_SAYFA[x.sayfa] || x.sayfa || 'Andon') + '</td>' +
+                    '<td>' + esc(x.cihaz || '—') + (x.acan ? '<div style="font-size:.7rem;color:var(--muted)">' + esc(x.acan) + '</div>' : '') + '</td>' +
+                    '<td>' + (x.ayni_ag ? '<span style="color:var(--success);font-weight:700">Sizinle aynı bağlantı</span>' : esc(x.ip)) + '</td>' +
+                    '<td>' + (x.canli ? '<span style="color:var(--success);font-weight:700">Şu an açık</span>' : esc(String(x.son).slice(0, 16))) + '</td>' +
+                    '<td>' + (x.onayli ? '<button class="btn btn-ghost" onclick="eiKaldir(' + x.id + ')">İzni kaldır</button>'
+                                       : '<button class="btn btn-primary" onclick="eiOnayla(' + x.id + ')">Onayla</button>') + '</td></tr>';
+            }).join('') || '<tr><td colspan="6"><div class="empty">Henüz ekran görünmedi. TV\'ler sayfayı yenileyince burada çıkar.</div></td></tr>';
+        }
+        async function eiYap(url, govde, yontem) {
+            try { var d = await ekGonder(url, govde, yontem); toast(d.mesaj, 'ok'); } catch (e) { toast(e.message, 'err'); }
+            eiYukle();
+        }
+        function eiOnayla(id) { eiYap('/api/ekran_izinleri/' + id + '/onayla'); }
+        function eiKaldir(id) {
+            if (confirm('Bu ekranın izni kaldırılsın mı?')) eiYap('/api/ekran_izinleri/' + id, {}, 'DELETE');
+        }
+        async function eiKapi() {
+            await eiYukle();       // karar güncel listeyle verilsin
+            var bekleyen = _ei.ekranlar.filter(function (x) { return !x.onayli && x.canli; }).length;
+            if (_ei.kapi ? !confirm('Andon yeniden herkese açılsın mı?')
+                : (bekleyen && !confirm('Onaylanmamış ' + bekleyen + ' ekran şu an açık. Devam ederseniz bu ekranlarda andon yerine kod görünür. Devam edilsin mi?'))) return;
+            eiYap('/api/ekran_izinleri/kapi', { acik: !_ei.kapi });
+        }

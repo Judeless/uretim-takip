@@ -309,6 +309,22 @@
   </div>
 
 <script>
+// Sunucu raporu yalnız tanıdığı kişiye verir (2026-12-24): telefondaki operatör girişi eklenir.
+// Panelden açıldıysa oturum çerezi yeter.
+function raporGetir(url){
+  const h = new Headers();
+  try {
+    const op = localStorage.getItem('aktif_operator'), pin = localStorage.getItem('operator_pin');
+    if (op && pin) { h.set('X-Operator', encodeURIComponent(op)); h.set('X-Operator-Pin', pin); }
+  } catch (e) {}
+  return fetch(url, { cache:'no-store', headers:h });
+}
+function raporGirisGerekli(){
+  document.getElementById('rapor-icerik').innerHTML =
+    '<div class="durum"><div>🔐 Raporu görmek için önce operatör girişi yapın.</div>' +
+    '<a href="' + (aktifLokasyon === 'TK1' ? '/tk1' : '/tk2') + '" style="display:inline-block;margin-top:14px;font-weight:800;color:#93c5fd">Giriş ekranına git</a></div>';
+}
+
 // Bölüm tanımları — aktifBolum bunu kullandığı için ÖNCE gelmeli
 // (const 'temporal dead zone': sonra tanımlansa ReferenceError verir).
 const BOLUM_BILGI = {
@@ -452,7 +468,12 @@ async function yukleVardiyalar(){
 
   try {
     const url = `/api/rapor/vardiya_listesi?tarih=${encodeURIComponent(tarih)}&bolum=${encodeURIComponent(aktifBolum)}&lokasyon=${encodeURIComponent(aktifLokasyon)}`;
-    const res = await fetch(url, { cache:'no-store' });
+    const res = await raporGetir(url);
+    if (res.status === 401 || res.status === 403) {
+      sel.innerHTML = '<option value="">—</option>';
+      raporGirisGerekli();
+      return;
+    }
     const list = await res.json();
     if (!Array.isArray(list) || list.length === 0) {
       sel.innerHTML = '<option value="">Bu tarihte kayıt yok</option>';
@@ -486,7 +507,7 @@ async function yukleRapor(){
     const adimSec = (document.getElementById('rep-adim') || {}).value || '';
     let url = `/api/rapor/gunluk_detay?tarih=${encodeURIComponent(tarih)}&vardiya=${encodeURIComponent(vardiya)}&bolum=${encodeURIComponent(aktifBolum)}&lokasyon=${encodeURIComponent(aktifLokasyon)}`;
     if (adimSec) url += `&adim=${encodeURIComponent(adimSec)}`;
-    const res  = await fetch(url, { cache:'no-store' });
+    const res  = await raporGetir(url);
     const text = await res.text();
     let veri;
     try { veri = JSON.parse(text); }

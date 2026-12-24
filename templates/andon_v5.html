@@ -871,6 +871,8 @@
   <!-- ══════════ i18n ÇEVİRİ SÖZLÜĞÜ (TR kaynak → EN/IT) — ajan çıktısıyla GENİŞLETİLECEK ══════════ -->
   <script id="i18n-sozluk">
 window.__I18N_SOZLUK__ = {
+  "Bu ekran henüz onaylanmadı": {"en": "This screen is not approved yet", "it": "Questo schermo non è ancora approvato"},
+  "Panelde Andon Ayarları › Ekran İzinleri bölümünden bu kodu onaylayın": {"en": "Approve this code in the panel: Andon Settings › Screen Permissions", "it": "Approva questo codice nel pannello: Impostazioni Andon › Permessi schermi"},
   "Robot Kaynak": {
     "en": "Robot Welding",
     "it": "Saldatura robotizzata"
@@ -1241,6 +1243,15 @@ window.__I18N_SOZLUK__ = {
       </div>
     </header>
 
+    <!-- Ekran onayı bekleniyor (yalnız izni olmayan ekranda görünür) -->
+    <div id="ekran-onay" style="display:none;position:fixed;inset:0;z-index:9000;align-items:center;justify-content:center;background:rgba(8,12,24,.94)">
+      <div style="text-align:center;color:#fff;padding:40px">
+        <div style="font-size:1.6rem;font-weight:800">Bu ekran henüz onaylanmadı</div>
+        <div id="ekran-onay-kod" style="font-size:6rem;font-weight:900;letter-spacing:.12em;margin:18px 0">----</div>
+        <div style="font-size:1.1rem;opacity:.8">Panelde Andon Ayarları › Ekran İzinleri bölümünden bu kodu onaylayın</div>
+      </div>
+    </div>
+
     <!-- Robot grid -->
     <section class="robots-section">
       <div class="section-label">{{ panel_baslik|default('Robot Durum Paneli') }}</div>
@@ -1591,9 +1602,21 @@ window.__I18N_SOZLUK__ = {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), 25000);
     _uctaki[url] = fetch(url, { cache:'no-store', signal: ac.signal })
-      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(r => {
+        if (r.status === 401) return r.json().then(j => { ekranOnayGoster(j); throw new Error('ekran onayı bekleniyor'); });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .finally(() => { clearTimeout(t); delete _uctaki[url]; });
     return _uctaki[url];
+  }
+
+  // EKRAN ONAYI (2026-12-24): andon verisini yalnız panelden onaylanan ekran görür. Onay gelince
+  // yazı kendiliğinden kalkar; TV'de hiçbir şeye dokunmak gerekmez.
+  function ekranOnayGoster(j) {
+    if (!j || !j.ekran_onay) return;
+    if (j.ekran_kod) document.getElementById('ekran-onay-kod').textContent = j.ekran_kod;
+    document.getElementById('ekran-onay').style.display = 'flex';
   }
 
   async function fetchPilotMap() {
@@ -1669,6 +1692,11 @@ window.__I18N_SOZLUK__ = {
         tekIstek(API_URL),
         fetchPilotMap(),
       ]);
+      const onay = document.getElementById('ekran-onay');
+      if (onay.style.display !== 'none') {     // onay yeni geldi: cihaz listesi de yeniden okunsun
+        onay.style.display = 'none';
+        await fetchRobotSettings();
+      }
       applyAndonAyarlari(d);
 
       // Açık vardiyalar listesi — her vardiya = bir kart (aynı hat'a birden çok operatör açtıysa hepsi ayrı kart)

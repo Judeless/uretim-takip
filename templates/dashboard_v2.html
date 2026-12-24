@@ -2355,6 +2355,20 @@
     <!-- ══════════ i18n ÇEVİRİ SÖZLÜĞÜ (TR kaynak → EN/IT) ══════════ -->
     <script id="i18n-sozluk">
 window.__I18N_SOZLUK__ = {
+  "Ekran İzinleri": {"en": "Screen Permissions", "it": "Permessi schermi"},
+  "🔐 Ekran İzinleri": {"en": "🔐 Screen Permissions", "it": "🔐 Permessi schermi"},
+  "Yalnız onaylı ekranlar görsün": {"en": "Approved screens only", "it": "Solo schermi approvati"},
+  "Sınırlamayı kaldır": {"en": "Remove restriction", "it": "Rimuovi limitazione"},
+  "Andonu internet adresinden açan ekranlar burada listelenir. Kendi TV'lerinizi onaylayın, tanımadıklarınızı onaylamayın.": {"en": "Screens that open the andon from the internet address are listed here. Approve your own TVs, not the ones you do not recognise.", "it": "Qui sono elencati gli schermi che aprono l'andon dall'indirizzo internet. Approva le tue TV, non quelle che non riconosci."},
+  "Şu an andonu yalnız onaylı ekranlar görüyor.": {"en": "Only approved screens can see the andon now.", "it": "Ora solo gli schermi approvati vedono l'andon."},
+  "Şu an adresi bilen herkes andonu görebiliyor.": {"en": "Anyone who knows the address can see the andon now.", "it": "Ora chiunque conosca l'indirizzo può vedere l'andon."},
+  "Henüz ekran görünmedi. TV'ler sayfayı yenileyince burada çıkar.": {"en": "No screens yet. TVs appear here after they refresh.", "it": "Nessuno schermo. Le TV compaiono qui dopo l'aggiornamento."},
+  "Sizinle aynı bağlantı": {"en": "Same connection as you", "it": "Stessa connessione della tua"},
+  "Onayla": {"en": "Approve", "it": "Approva"},
+  "İzni kaldır": {"en": "Remove permission", "it": "Rimuovi permesso"},
+  "Şu an açık": {"en": "Open now", "it": "Aperto ora"},
+  "Bağlantı": {"en": "Connection", "it": "Connessione"},
+  "Son görülme": {"en": "Last seen", "it": "Ultima attività"},
   "Hurda Analizi": {"en": "Scrap Analysis", "it": "Analisi scarti"},
   "♻️ Hurda Analizi": {"en": "♻️ Scrap Analysis", "it": "♻️ Analisi scarti"},
   "Seçilen dönemde hurda adedi, oranı ve sebepleri. Operatör hurda girince sebebini de seçer.": {"en": "Scrap quantity, rate and reasons in the selected period. The operator picks a reason when entering scrap.", "it": "Quantità, percentuale e cause degli scarti nel periodo scelto. L'operatore indica la causa quando registra lo scarto."},
@@ -7611,6 +7625,22 @@ window.__I18N_SOZLUK__ = {
                     </div>
                 </div>
 
+                <!-- Ekran İzinleri (2026-12-24, yalnız yönetici) — kodu panel_ek.js -->
+                <div class="panel-card" id="ei-kart" style="display:none">
+                    <div class="panel-header" style="flex-wrap:wrap;gap:10px">
+                        <h3>🔐 Ekran İzinleri</h3>
+                        <button type="button" class="btn btn-primary" id="ei-kapi" onclick="eiKapi()">Yalnız onaylı ekranlar görsün</button>
+                    </div>
+                    <div style="padding:16px 20px">
+                        <p id="ei-durum" style="font-size:.85rem;font-weight:700;margin-bottom:6px"></p>
+                        <p style="font-size:.78rem;color:var(--muted);margin-bottom:12px">Andonu internet adresinden açan ekranlar burada listelenir. Kendi TV'lerinizi onaylayın, tanımadıklarınızı onaylamayın.</p>
+                        <div class="table-wrap"><table class="admin-table">
+                            <thead><tr><th style="width:80px">Kod</th><th>Ekran</th><th>Cihaz</th><th>Bağlantı</th><th>Son görülme</th><th style="width:130px"></th></tr></thead>
+                            <tbody id="ei-liste"></tbody>
+                        </table></div>
+                    </div>
+                </div>
+
                 <!-- Yenileme Süresi -->
                 <div class="panel-card">
                     <div class="panel-header">
@@ -10015,7 +10045,13 @@ window.__I18N_SOZLUK__ = {
                         input = (typeof input === 'string') ? yeniUrl : new Request(yeniUrl, input);
                     }
                 } catch (e) { /* sessiz */ }
-                return _origFetch(input, init);
+                return _origFetch(input, init).then(function (r) {
+                    // Oturum düştüyse sunucu veri vermez → yarım ekran yerine giriş sayfası (2026-12-24)
+                    if (r.status === 401 && window.PANEL_KU) r.clone().json().then(function (j) {
+                        if (j && j.giris_gerekli) window.location.href = '/dashboard';
+                    }).catch(function () { });
+                    return r;
+                });
             };
         })();
 
@@ -16960,6 +16996,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
 
         async function yukleAndonRobotlari() {
             andonSekmeleriCiz();
+            eiYukle();      // Ekran İzinleri kartı (panel_ek.js)
             try {
                 const [robotRes, ayarRes] = await Promise.all([
                     fetch('/api/andon_robot_ayarlari'),   // bolum filtresi yoksa hepsi gelir

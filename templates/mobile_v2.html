@@ -1349,6 +1349,8 @@
        Bu blok workflow çıktısıyla GENİŞLETİLECEK. Anahtar = birebir Türkçe metin (ikon hariç). -->
   <script id="i18n-sozluk">
 window.__I18N_SOZLUK__ = {
+  "Bugünkü vardiyaları görmek için giriş yapın": {"en": "Log in to see today's shifts", "it": "Accedi per vedere i turni di oggi"},
+  "Adınızı ve soyadınızı yazın": {"en": "Type your first and last name", "it": "Scrivi nome e cognome"},
   "Hurda Sebebi": {"en": "Scrap Reason", "it": "Causa scarto"},
   "+ Başka sebep ekle": {"en": "+ Add another reason", "it": "+ Aggiungi altra causa"},
   "— Sebep seçin —": {"en": "— Select reason —", "it": "— Scegli causa —"},
@@ -3422,6 +3424,8 @@ window.__I18N_SOZLUK__ = {
         <div style="font-size:.78rem;color:var(--muted);margin-top:4px">Vardiya işlemleri için kimlik doğrulaması</div>
       </div>
       <label style="font-size:.78rem;color:var(--muted);font-weight:700;display:block;margin-bottom:4px">Operatör</label>
+      <input id="pin-modal-ad" type="text" autocomplete="off" autocapitalize="words" placeholder="Adınızı ve soyadınızı yazın"
+             style="display:none;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text);font-size:.95rem;margin-bottom:12px">
       <select id="pin-modal-op" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text);font-size:.95rem;margin-bottom:12px">
         <option value="">— Seçin —</option>
       </select>
@@ -3761,6 +3765,11 @@ window.__I18N_SOZLUK__ = {
         .then(function (r) { return r.json(); })
         .then(function (ops) {
           var sel = document.getElementById('pin-modal-op');
+          // Bu telefon henüz tanınmıyorsa ad listesi gelmez → ad bir kez elle yazılır (2026-12-24)
+          var listeVar = Array.isArray(ops);
+          sel.style.display = listeVar ? '' : 'none';
+          document.getElementById('pin-modal-ad').style.display = listeVar ? 'none' : '';
+          if (!listeVar) return;
           var html = '<option value="">— Seçin —</option>';
           // Ayni ad birden fazla bolumde AYRI SATIR olabilir → ada gore dedupe (ilk kayit)
           var _gorulen = {};
@@ -3784,7 +3793,8 @@ window.__I18N_SOZLUK__ = {
     }
 
     function pinModalGiris() {
-      var op = document.getElementById('pin-modal-op').value;
+      var adYaz = document.getElementById('pin-modal-ad');
+      var op = (adYaz.style.display === 'none') ? document.getElementById('pin-modal-op').value : adYaz.value.trim();
       var pin = document.getElementById('pin-modal-pin').value.trim();
       if (!op) { toast('Operatör seçin', 'error'); return; }
       if (!pin || pin.length !== 4) { toast('PIN 4 haneli olmalı', 'error'); return; }
@@ -3799,8 +3809,10 @@ window.__I18N_SOZLUK__ = {
             toast(res.body.hata || 'Giriş başarısız', 'error');
             return;
           }
+          op = res.body.operator_adi || op;      // elle yazıldıysa kayıttaki yazılışı
           localStorage.setItem('aktif_operator', op);
           localStorage.setItem('operator_pin', pin);
+          acilisListeleriniYukle();              // girişten önce sunucu bu listeleri vermez
           // (Lokasyon URL'den sabit — mobile_aktif_lokasyon sayfa açılışında set edildi.)
           // Giriş başarılı → bu cihazı push bildirimine abone et (launch bildirimleri)
           try { pushKur(); } catch (e) {}
@@ -3948,8 +3960,9 @@ window.__I18N_SOZLUK__ = {
         }
 
         fetch('/api/durus_sebepleri?bolum=' + encodeURIComponent(bolum) + '&t=' + _ts, { cache: 'no-store' })
-          .then(function (r) { return r.json(); })
+          .then(function (r) { return r.json().then(function (j) { j._girissiz = (r.status === 401 || r.status === 403); return j; }); })
           .then(function (data) {
+            if (data._girissiz) { renderListe(defaultListe()); return; }   // giriş yapılınca yeniden yüklenir
             var liste = (data && data.sebepler) || [];
             if (!liste.length) {
               // SESSİZ DÜŞME YOK (2026-08-18): Excel okunamayınca 6 maddelik yedek
@@ -3985,11 +3998,14 @@ window.__I18N_SOZLUK__ = {
           });
       };
 
-      // İlk yükleme — sayfa açılışındaki bölümle
+      // Açılışta ve her PIN girişinden sonra çalışır: sunucu girişsiz telefona liste vermez
+      window.acilisListeleriniYukle = function () {
       durusKategorileriniYukle(secilenBolum);
 
       fetch('/api/operatorler').then(function (r) { return r.json(); }).then(function (ops) {
+        if (!Array.isArray(ops)) return;
         var sel = document.getElementById('b-operator');
+        while (sel.options.length > 1) sel.remove(1);
         // Bolumsuz listede ayni ad birden fazla satirda gelebilir → ada gore dedupe
         var gorulen = {};
         ops.forEach(function (o) {
@@ -4004,15 +4020,19 @@ window.__I18N_SOZLUK__ = {
       fetch('/api/robotlar').then(function (r) { return r.json(); }).then(function (robots) {
         var sel = document.getElementById('b-robot');
         var selM = document.getElementById('uyum-robot-m');
-        robots.forEach(function (r) {
+        if (!Array.isArray(robots)) return;
+        var ekle = function (s, r) {
+          if (!s || Array.from(s.options).some(function (o) { return o.value === r; })) return;
           var opt = document.createElement('option');
           opt.value = r; opt.textContent = r;
-          sel.appendChild(opt);
-          if (selM) { var optM = opt.cloneNode(true); selM.appendChild(optM); }
-        });
+          s.appendChild(opt);
+        };
+        robots.forEach(function (r) { ekle(sel, r); ekle(selM, r); });
       }).catch(function () { });
 
       yukleVardiyalar();
+      };
+      acilisListeleriniYukle();
       guncelleNav('A');
 
       // Operatör status bar — localStorage'da aktif operatör varsa göster
@@ -4839,6 +4859,11 @@ window.__I18N_SOZLUK__ = {
     function yukleVardiyalar() {
       fetch('/api/vardiya/bugun').then(function (r) { return r.json(); }).then(function (list) {
         var el = document.getElementById('bugun-vardiyalar');
+        if (!Array.isArray(list)) {
+          el.innerHTML = '<div class="empty-msg"><div class="em-icon">🔐</div><div>Bugünkü vardiyaları görmek için giriş yapın</div>' +
+            '<button type="button" onclick="pinModalAc()" style="margin-top:12px;padding:11px 26px;border:0;background:var(--grad-violet);color:#fff;border-radius:10px;font-weight:800;font-size:.95rem;cursor:pointer">Giriş</button></div>';
+          return;
+        }
         if (!list.length) {
           el.innerHTML = '<div class="empty-msg"><div class="em-icon">📋</div>Bug\u00fcn hen\u00fcz vardiya ba\u015flat\u0131lmad\u0131</div>';
           return;

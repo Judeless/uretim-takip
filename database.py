@@ -1681,6 +1681,23 @@ def init_db(_ikinci_tur=False):
     # olay: giris | giris_hata | cikis | acilis (panel açıldı/yenilendi) | sayfa | gizli
     # (sekme arka plana gitti — yalnız süre hesabı için). baslik = o anki üst şerit
     # (ör. 'TK2 ▸ Montaj ▸ İş Yönetimi'). sekme = tarayıcı sekmesi kimliği (süre hesabı).
+    # Andon ekran izinleri (2026-12-24, forge/okuma.py): ekranın çerezinin yalnız ÖZETİ durur.
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS ekran_izinleri (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ozet TEXT NOT NULL UNIQUE,
+            kod TEXT NOT NULL,
+            sayfa TEXT DEFAULT '',
+            durum TEXT NOT NULL DEFAULT 'bekliyor',
+            acan TEXT DEFAULT '',
+            ip TEXT DEFAULT '',
+            cihaz TEXT DEFAULT '',
+            ilk TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            son TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            onaylayan TEXT DEFAULT '',
+            onay_ts TEXT DEFAULT ''
+        )
+    ''')
     c.execute('''
         CREATE TABLE IF NOT EXISTS panel_erisim_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

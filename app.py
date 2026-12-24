@@ -34,7 +34,7 @@ from forge.vardiya import VARDIYA_OTO_KAPAT_SAAT, vardiya_oto_kapat_job
 
 # Uçları kaydetmek için yüklenir (içlerindeki @app.route satırları)
 from forge import (  # noqa: F401
-    kaynakhane, cekirdek, hatlar, sayac, zaman, bildirim, sayfalar, kapilar, sistem, panel,
+    kaynakhane, cekirdek, hatlar, sayac, zaman, bildirim, sayfalar, kapilar, okuma, sistem, panel,
     vardiya, referans, saha, operatorler, raporlar, durus, kapasite, satis_plani, tel_plani,
     aylik_uretim, talep, ayarlar, takip, andon, as400_teyit, as400_ortak, as400_import, is_emri,
     kaynak_plan, kod_sorgu, as400_oto, oto_ayar, bakim, ariza, otonom, proje)

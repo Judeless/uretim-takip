@@ -13,6 +13,7 @@ de kullandığı şey ortak bir alt modüle (cekirdek, zaman, hatlar, as400_orta
   bildirim      Telefon bildirimi (push)
   sayfalar      HTML sayfaları: operatör, panel, andon, manifest, logo; eski adreslerin yönlendirmesi
   kapilar       İstek öncesi/sonrası kapılar: geliştirme kopyası, modül kapısı, yavaş istek ve istemci hata kaydı
+  okuma         Okuma kapısı: internetten tanınmadan veri okunmaz; andon ekran izinleri
   sistem        Veri çekme anahtarı, gece veritabanı yedeği, Sistem Durumu sayfası
   panel         Panel girişi, oturum, kullanıcılar, erişim kaydı
   vardiya       Vardiya, üretim ve duruş kaydı, zaman çizelgesi, OEE uçları

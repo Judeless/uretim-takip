@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Operatör listesi ve PIN girişi."""
 import kurulum as KUR
-from flask import jsonify, request
+from flask import g, jsonify, request
 
 from forge.cekirdek import ADMIN_ADI, _operator_pin_dogrula, app, get_db, panel_gerekli
 from forge.hatlar import GECERLI_BOLUMLER
@@ -176,11 +176,17 @@ def operator_oturum_ac():
     lokasyon = (data.get('lokasyon') or request.args.get('lokasyon') or '').strip()
     if not op or not pin:
         return jsonify({'hata': 'operator_adi ve pin zorunlu'}), 400
+    # Ad listeden seçilmeyip yazılmış olabilir → kayıttaki yazılışına çevir (deneme kilidi de
+    # tek yazılış üzerinden sayılır; harf değiştirerek kilit aşılamaz)
+    hedef = _ad_esitle(op)
+    op = next((r['ad'] for r in get_db().execute("SELECT DISTINCT ad FROM operatorler").fetchall()
+               if _ad_esitle(r['ad']) == hedef), op)
     # lokasyon verildiyse o tesisteki operatör; ÇOKLU BÖLÜM: aynı kişinin bölüm başına
     # satırı olabilir, herhangi birinin PIN'i tutarsa giriş başarılı (satırlar tek PIN paylaşır).
     eslesen, hata = _operator_pin_dogrula(op, pin, lokasyon)
     if hata:
         return jsonify({'hata': hata[0]}), hata[1]
+    g.telefon_tanindi = True        # forge/okuma.py: bu telefon ad listesini bundan sonra da görür
     return jsonify({
         'basarili':     True,
         'operator_adi': op,
