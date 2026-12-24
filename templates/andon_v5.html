@@ -1583,10 +1583,22 @@ window.__I18N_SOZLUK__ = {
   }
 
   // ── Pilot saha cihazları (sayaç verisi) — robot_no -> {bugun_ist1, bugun_ist2, bugun_toplam, robot_calisiyor, durum, son_heartbeat_dk} ──
+  // AYNI ANDA TEK İSTEK + 25 sn sınır (2026-12-23): yanıt gecikince sayaç her saniye yeni
+  // istek açıyor, bağlantı düzelince 10–47 istek birden sunucuya biniyordu.
+  const _uctaki = {};
+  function tekIstek(url) {
+    if (_uctaki[url]) return _uctaki[url];
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), 25000);
+    _uctaki[url] = fetch(url, { cache:'no-store', signal: ac.signal })
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .finally(() => { clearTimeout(t); delete _uctaki[url]; });
+    return _uctaki[url];
+  }
+
   async function fetchPilotMap() {
     try {
-      const res = await fetch('/api/saha_cihazlari', { cache:'no-store' });
-      const d = await res.json();
+      const d = await tekIstek('/api/saha_cihazlari');
       const map = {};
       // Aktif bölümün cihazlarını al; eşleme robot_no üzerinden.
       // TK1 ekranı: Son Montaj butonları (TK1-M4, YF1) panelde 'tel' grubunda
@@ -1653,11 +1665,10 @@ window.__I18N_SOZLUK__ = {
   async function loadAndon() {
     try {
       // Andon ve pilot verisini paralel çek
-      const [res] = await Promise.all([
-        fetch(API_URL, { cache:'no-store' }),
+      const [d] = await Promise.all([
+        tekIstek(API_URL),
         fetchPilotMap(),
       ]);
-      const d = await res.json();
       applyAndonAyarlari(d);
 
       // Açık vardiyalar listesi — her vardiya = bir kart (aynı hat'a birden çok operatör açtıysa hepsi ayrı kart)
@@ -1746,7 +1757,8 @@ window.__I18N_SOZLUK__ = {
   function startCountdown() {
     setInterval(() => {
       _countdown--;
-      if (_countdown <= 0) loadAndon();
+      // Geri sayım HEMEN başa alınır: yanıt beklenirken her saniye yeniden istenmesin
+      if (_countdown <= 0) { _countdown = REFRESH_SEC; loadAndon(); }
       else setRefreshLabel('Canlı · ' + _countdown + 's');
     }, 1000);
   }
@@ -1781,10 +1793,11 @@ window.__I18N_SOZLUK__ = {
     const yazar = document.getElementById('announce-author').value.trim();
     if (!metin) { alert('Mesaj boş olamaz'); return; }
     try {
-      await fetch(ANNOUNCE_URL, {
+      const r = await fetch(ANNOUNCE_URL, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ metin, yazar })
       });
+      if (!r.ok) { alert(((await r.json().catch(() => ({}))).hata) || 'Kaydedilemedi'); return; }
       document.getElementById('announce-text').value = '';
       document.getElementById('announce-author').value = '';
       closeAnnouncementModal();
@@ -1793,10 +1806,11 @@ window.__I18N_SOZLUK__ = {
   }
   async function clearAnnouncement() {
     try {
-      await fetch(ANNOUNCE_URL, {
+      const r = await fetch(ANNOUNCE_URL, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ metin: '', yazar: '' })
       });
+      if (!r.ok) { alert(((await r.json().catch(() => ({}))).hata) || 'Kaldırılamadı'); return; }
       closeAnnouncementModal();
       await loadAndon();
     } catch (e) { alert('Hata: ' + e.message); }

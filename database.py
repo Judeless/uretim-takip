@@ -1632,6 +1632,16 @@ def init_db(_ikinci_tur=False):
     except Exception as e:
         print(f'[db] ix_ref_norm olusturulamadi: {e}')
 
+    # ANA TABLO İNDEKSLERİ (2026-12-23): üretim/duruş kayıtları her OEE hesabında vardiya
+    # numarasıyla aranıyor ve indeks olmadığı için tablonun TAMAMI taranıyordu.
+    for _sql in ("CREATE INDEX IF NOT EXISTS ix_uretim_vardiya ON uretim_kayitlari(vardiya_id)",
+                 "CREATE INDEX IF NOT EXISTS ix_durus_vardiya ON duruslar(vardiya_id)",
+                 "CREATE INDEX IF NOT EXISTS ix_vardiya_tarih ON vardiyalar(tarih)"):
+        try:
+            c.execute(_sql)
+        except Exception as e:
+            print(f'[db] indeks olusturulamadi: {e}')
+
     # HAFTALIK ÖNEMLİ REFERANSLAR (kullanıcı 2026-10-08, TK2 montaj): "eksik malzemesi
     # gelecek ürünlerin gününe göre hangi gün üreteceğimizi gün gün not alayım; eksiği
     # gelecek parça için de mekanizma için not düşebileyim" — kağıtta tutulan haftalık

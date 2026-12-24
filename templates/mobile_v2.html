@@ -3652,7 +3652,18 @@ window.__I18N_SOZLUK__ = {
             input = (typeof input === 'string') ? yeniU : new Request(yeniU, input);
           }
         } catch (e) {}
-        return origFetch(input, init);
+        var yontem = String(init.method || (input && input.method) || 'GET').toUpperCase();
+        return origFetch(input, init).then(function (r) {
+          // PIN'siz kayıt denemesi (gece yarısı geçince kayıtlı giriş silinir, vardiya açık
+          // kalabilir) → giriş penceresini aç, operatör PIN girip işlemi tekrarlasın.
+          if (r.status === 401 && yontem !== 'GET') {
+            r.clone().json().then(function (j) {
+              var p = document.getElementById('pin-modal');
+              if (j && j.pin_gerekli && p && p.style.display !== 'flex') pinModalAc();
+            }).catch(function () { });
+          }
+          return r;
+        });
       };
     })();
 
@@ -6728,7 +6739,7 @@ window.__I18N_SOZLUK__ = {
       fetch('/api/fikstur', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) })
         .then(function(r){return r.json()})
         .then(function(d){
-          if(d.error) { toast(d.error, 'error'); return; }
+          if(d.error || d.hata) { toast(d.error || d.hata, 'error'); return; }
           toast('Kaydedildi', 'success');
           kapatFiksturModal();
           yukleFiksturler();

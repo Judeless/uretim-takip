@@ -5073,6 +5073,7 @@ window.__I18N_SOZLUK__ = {
     "en": "1. Calendar Time",
     "it": "1. Tempo di calendario"
   },
+  "Süresi ölçülemeyen vardiya": {"en": "Shifts not measurable (excluded)", "it": "Turni non misurabili (esclusi)"},
   "7/24 teorik kapasite süresi": {
     "en": "24/7 theoretical capacity time",
     "it": "Tempo di capacità teorica 24/7"
@@ -10239,7 +10240,7 @@ window.__I18N_SOZLUK__ = {
                 d.vardiyalar.forEach(function (v) {
                     // Ölçülemeyen vardiya (cycle süresi tanımsız üretim) havuza GİRMEZ —
                     // %0 performansla fabrika OEE'sini yanlış düşürürdü (2026-09-15).
-                    if (v && v.olculebilir === false) { olculemeyen.push(v.robot || '?'); return; }
+                    if (v && v.olculebilir === false) { olculemeyen.push((v.robot || '?') + (v.olculemez_neden === 'sure' ? ' (vardiya kapatılmamış)' : ' (cycle time yok)')); return; }
                     if (typeof v.net_plan_dk === 'number') bilesenVar = true;
                     net += Number(v.net_plan_dk) || 0;
                     cal += Number(v.calisma_dk) || 0;
@@ -10264,7 +10265,7 @@ window.__I18N_SOZLUK__ = {
             el.textContent = oee.toFixed(1) + '%';
             var notEl = document.getElementById('ft-oee-not');
             var _notlar = atlanan.slice();
-            if (olculemeyen.length) _notlar.push(olculemeyen.join(', ') + ' (cycle time yok)');
+            if (olculemeyen.length) _notlar.push(tekrarTopla(olculemeyen));
             if (notEl) {
                 notEl.style.display = _notlar.length ? '' : 'none';
                 notEl.textContent = _notlar.length ? (_notlar.join(', ') + ' hariç') : '';
@@ -10276,8 +10277,15 @@ window.__I18N_SOZLUK__ = {
                     '\nÜretim süresi vardiya başına kırpılır: bir vardiya kendi çalışma süresinden' +
                     '\nfazlasını üretmiş sayılmaz (yoksa cycle süresi cömert tanımlı vardiyalar toplamı şişirir).' +
                     (atlanan.length ? '\nHARİÇ: ' + atlanan.join(', ') + ' (cycle süresi tanımlı değil)' : '') +
-                    (olculemeyen.length ? '\nÖLÇÜLEMEYEN vardiya: ' + olculemeyen.join(', ') + ' (ürettiği referansların cycle time\'ı yok)' : '');
+                    (olculemeyen.length ? '\nÖLÇÜLEMEYEN vardiya: ' + tekrarTopla(olculemeyen) : '');
             }
+        }
+
+        // Ölçülemeyen vardiyaların aynı olanlarını sayıyla toplar: 'Lazer (vardiya kapatılmamış) ×3'
+        function tekrarTopla(liste) {
+            var say = {}, sira = [];
+            (liste || []).forEach(function (x) { if (!say[x]) { say[x] = 0; sira.push(x); } say[x]++; });
+            return sira.map(function (x) { return x + (say[x] > 1 ? ' ×' + say[x] : ''); }).join(', ');
         }
 
         function ozetMetrik(d, bolum) {
@@ -11770,14 +11778,14 @@ window.__I18N_SOZLUK__ = {
             document.getElementById('kpi-durus-sub').textContent = m.durusDk > 0 ? 'dakika toplam' : 'Duruş yok';
             document.getElementById('kpi-oee').textContent = (m.oee === null) ? '—' : '%' + fmt(m.oee);
             var _olcY = (m.olculemeyen || []).map(function (o) {
-                return ((o.makineler && o.makineler.length) ? o.makineler.join('/') : (o.robot || '?'));
+                return ((o.makineler && o.makineler.length) ? o.makineler.join('/') : (o.robot || '?')) + (o.neden === 'sure' ? ' (vardiya kapatılmamış)' : ' (cycle time yok)');
             });
             document.getElementById('kpi-oee-sub').textContent = (m.oee !== null)
                 ? (fmt(vardiyalar.length - _olcY.length) + ' vardiya ortalaması' +
-                   (_olcY.length ? ' · ' + _olcY.join(', ') + ' ölçülemedi (cycle time yok)' : ''))
-                : (m.vardiyaSayisi > 0 ? (_olcY.length ? 'Ölçülemedi — cycle time tanımsız' : 'OEE hesaplanamadı') : 'Kayıt yok');
+                   (_olcY.length ? ' · ' + tekrarTopla(_olcY) + ' ölçülemedi' : ''))
+                : (m.vardiyaSayisi > 0 ? (_olcY.length ? 'Ölçülemedi — ' + tekrarTopla(_olcY) : 'OEE hesaplanamadı') : 'Kayıt yok');
             document.getElementById('kpi-oee-sub').title = (m.olculemeyen || []).map(function (o) {
-                return (o.robot || '?') + ': ' + (o.ct_tanimsiz_ref || []).join(', ') + ' — cycle time tanımsız, OEE ortalamasına katılmadı';
+                return (o.robot || '?') + (o.neden === 'sure' ? ': ' + (o.tarih || '') + ' vardiyası kapatılmamış' : ': ' + (o.ct_tanimsiz_ref || []).join(', ') + ' — cycle time tanımsız') + ', OEE ortalamasına katılmadı';
             }).join('\n');
             oeeGosterge(m.oee);
 
@@ -16577,7 +16585,8 @@ window.__I18N_SOZLUK__ = {
         async function fiksturSil(id) {
             if (!confirm('Bu fikstür adresini silmek istiyor musunuz?')) return;
             try {
-                await fetch('/api/fikstur/' + id, {method: 'DELETE'});
+                const res = await fetch('/api/fikstur/' + id, {method: 'DELETE'});
+                if (!res.ok) throw new Error('');
                 toast('Silindi, ODS güncellendi!', 'ok');
                 await yukleFikstur();
             } catch(e) { toast('Silinemedi', 'err'); }
@@ -17010,7 +17019,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                     });
                 });
 
-                await Promise.all([
+                const yanitlar = await Promise.all([
                     fetch('/api/andon_robot_ayarlari', {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
@@ -17022,6 +17031,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                         body: JSON.stringify(settings)
                     })
                 ]);
+                if (yanitlar.some(r => !r.ok)) throw new Error('kaydedilemedi');
                 toast('Andon ayarları kaydedildi!', 'ok');
             } catch(e) {
                 toast('Hata: ' + e.message, 'error');
@@ -17051,6 +17061,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
                     body: JSON.stringify({ metin, yazar })
                 });
                 if(res.ok) toast('Duyuru yayınlandı', 'ok');
+                else toast('Kaydedilemedi', 'err');
             } catch(e) { toast('Hata', 'error'); }
         }
 
@@ -18861,7 +18872,7 @@ Geçmiş vardiya ve üretim kayıtları adıyla kalır.`)) return;
 
                 const t = s.takvim_dk;
                 tbody.innerHTML = `
-                    <tr><td style="text-align:left;"><strong>1. Takvim Süresi</strong></td><td style="text-align:center;font-size:1.05rem;"><strong>${Math.round(s.takvim_dk)}</strong></td><td style="text-align:center;">-%100</td><td style="color:var(--lg-gray)">7/24 teorik kapasite süresi</td></tr>
+                    <tr><td style="text-align:left;"><strong>1. Takvim Süresi</strong></td><td style="text-align:center;font-size:1.05rem;"><strong>${Math.round(s.takvim_dk)}</strong></td><td style="text-align:center;">-%100</td><td style="color:var(--lg-gray)"><span>7/24 teorik kapasite süresi</span> · ${data.makine_sayisi || 1} × ${data.gun_sayisi || 1} × 24 h${data.olculemeyen_vardiya ? ' · <span>Süresi ölçülemeyen vardiya</span>: ' + data.olculemeyen_vardiya : ''}</td></tr>
                     <tr><td style="text-align:left;" class="text-secondary">&nbsp;&nbsp;&nbsp;↳ Üretilmeyen Süre (-)</td><td style="text-align:center;color:var(--lg-red)">-${Math.round(s.uretilmeyen_dk)}</td><td style="text-align:center;">%${(s.uretilmeyen_dk/t*100).toFixed(1)}</td><td style="color:var(--lg-gray)">Hafta sonu, tatil, boştaki zamanlar</td></tr>
 
                     <tr><td style="text-align:left;"><strong>2. Planlı Zaman (Loading)</strong></td><td style="text-align:center;font-size:1.05rem;"><strong>${Math.round(s.toplam_vardiya_dk)}</strong></td><td style="text-align:center;"><strong>%${data.yuzde.loading}</strong></td><td style="color:var(--lg-gray)">Gerçekleşen toplam vardiya süresi</td></tr>

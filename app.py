@@ -475,47 +475,168 @@ def api_hata_json(e):
 # OPERATÖR YETKİLENDİRME (PIN tabanlı)
 # Operatör mobile'dan gelen istekler X-Operator + X-Operator-Pin
 # header'larini icermeli. Dashboard/yonetici cagrilarinda bu
-# header'lar yoktur ve serbest erisim verilir (geri uyumluluk).
+# header'lar yoktur; onlarda panel oturumu (ya da fabrika agi) aranir.
 # ─────────────────────────────────────────────────────────────
-def operator_required(f):
-    """Header'da X-Operator + X-Operator-Pin varsa PIN doğrular.
-    Yoksa (dashboard/yönetici) izin verir ama g.operator_adi None olur.
+# PIN KABA KUVVET FRENİ (2026-12-23): PIN 4 hane (10 bin ihtimal) ve sistem internete
+# açık; panel girişinde olan fren burada yoktu. FARKLI yanlış PIN'ler sayılır: PIN'i
+# değişmiş ama eskisi telefonda kayıtlı kalan operatör aynı PIN'i her istekte yeniden
+# gönderir — o tek yanlış sayılır ve kendini kilitlemez.
+_PIN_DENEME = {}                      # (ip, operatör) -> {'yanlis': set, 'kilit': ts}
+_PIN_ESIK, _PIN_KILIT_SN = 5, 300
 
-    X-Operator header'i frontend'de encodeURIComponent ile encode edilir
-    (HTTP header'lar ISO-8859-1 olmali, Turkce karakterler bozulur).
-    """
+
+def _operator_pin_dogrula(op, pin, lokasyon=''):
+    """(satır, None) ya da (None, (mesaj, http_kodu)). Aynı kişinin birden çok bölüm/tesis
+    satırı olabilir; PIN'i tutan ilk satır döner. lokasyon verilirse o tesise kapalı.
+    get_db() request-paylaşımlı → burada KAPATILMAZ (teardown_db kapatır)."""
+    import time as _t
+    anahtar = (_istemci_ip(), op)
+    kayit = _PIN_DENEME.get(anahtar)
+    if kayit and kayit['kilit'] > _t.time():
+        kalan = int(kayit['kilit'] - _t.time()) // 60 + 1
+        return None, (f'Çok fazla hatalı PIN denemesi — {kalan} dakika sonra tekrar deneyin', 429)
+    sql = "SELECT pin, bolum, COALESCE(lokasyon,'TK2') AS lokasyon FROM operatorler WHERE ad=?"
+    prm = [op]
+    if lokasyon:
+        sql += " AND COALESCE(lokasyon,'TK2')=?"
+        prm.append(lokasyon)
+    rows = get_db().execute(sql, prm).fetchall()
+    if not rows:
+        return None, (f'Operatör bulunamadı: {op}', 403)
+    eslesen = next((r for r in rows if (r['pin'] or '0000') == pin), None)
+    if eslesen is not None:
+        _PIN_DENEME.pop(anahtar, None)
+        return eslesen, None
+    if len(_PIN_DENEME) > 2000:       # sözlük şişmesin (dağıtık deneme)
+        for k in list(_PIN_DENEME)[:1000]:
+            _PIN_DENEME.pop(k, None)
+    kayit = _PIN_DENEME.setdefault(anahtar, {'yanlis': set(), 'kilit': 0})
+    kayit['yanlis'].add(pin)
+    if len(kayit['yanlis']) >= _PIN_ESIK:
+        kayit['yanlis'] = set()
+        kayit['kilit'] = _t.time() + _PIN_KILIT_SN
+        print(f'[PIN] kilit: {op} @ {anahtar[0]} ({_PIN_KILIT_SN} sn)')
+    return None, ('PIN yanlış', 403)
+
+
+def _istek_operatoru():
+    """X-Operator + X-Operator-Pin başlıklarını doğrular; tutarsa g.operator_adi /
+    g.operator_lokasyon dolar. Hata varsa (yanıt, kod), yoksa None döner.
+
+    X-Operator frontend'de encodeURIComponent ile gelir (HTTP başlıkları ISO-8859-1,
+    Türkçe karakter bozulur)."""
     from urllib.parse import unquote
+    op = unquote((request.headers.get('X-Operator', '') or '').strip())
+    pin = (request.headers.get('X-Operator-Pin', '') or '').strip()
+    g.operator_adi = None
+    g.operator_lokasyon = None
+    if not op and not pin:
+        return None
+    if not (op and pin):
+        return jsonify({'hata': 'Operatör adı ve PIN birlikte gönderilmeli'}), 403
+    satir, hata = _operator_pin_dogrula(op, pin, (request.args.get('lokasyon') or '').strip())
+    if hata:
+        return jsonify({'hata': hata[0]}), hata[1]
+    g.operator_adi = op
+    g.operator_lokasyon = satir['lokasyon'] or 'TK2'
+    return None
+
+
+def _oturum_gerekli_yaniti():
+    return jsonify({'hata': 'Oturum gerekli — operatör PIN\'inizle ya da panelden giriş yapın',
+                    'pin_gerekli': True, 'giris_gerekli': True}), 401
+
+
+def operator_required(f):
+    """Operatör mobilinin ve panelin ortak uçları.
+
+    Başlıkta operatör + PIN varsa doğrulanır (g.operator_adi dolar). YOKSA istek ya
+    panel oturumundan ya da fabrika içi ağdan gelmeli (g.operator_adi None = yönetici).
+    2026-12-23'e kadar başlıksız HER istek yönetici sayılıyordu: tünel adresini bilen
+    herkes giriş yapmadan vardiya/üretim/duruş ekleyip silebiliyordu."""
     @wraps(f)
     def wrapper(*args, **kwargs):
-        op_raw = (request.headers.get('X-Operator', '') or '').strip()
-        op = unquote(op_raw) if op_raw else ''
-        pin = (request.headers.get('X-Operator-Pin', '') or '').strip()
-        g.operator_adi = None
-        g.operator_lokasyon = None
-        if op and pin:
-            # Lokasyon (varsa, fetch wrapper query'e ekler) ile daralt — composite UNIQUE
-            # sonrası aynı ad iki tesiste olabilir. PIN'i tutan SATIRIN lokasyonu g'ye yazılır
-            # (sahiplik kontrolü tesis karşılaştırması yapabilsin).
-            lok = (request.args.get('lokasyon') or '').strip()
-            # DIKKAT: get_db() flask.g'de REQUEST-PAYLASIMLI baglanti doner — BURADA KAPATMA!
-            # (Decorator istegin BASINDA calisir; kapatirsak handler ayni kapali baglantiyi
-            # alir → "Cannot operate on a closed database" 500. Kapatma teardown_db'de.)
-            conn = get_db()
-            if lok:
-                rows = conn.execute("SELECT pin, COALESCE(lokasyon,'TK2') as lokasyon FROM operatorler WHERE ad=? AND COALESCE(lokasyon,'TK2')=?", (op, lok)).fetchall()
-            else:
-                rows = conn.execute("SELECT pin, COALESCE(lokasyon,'TK2') as lokasyon FROM operatorler WHERE ad=?", (op,)).fetchall()
-            if not rows:
-                return jsonify({'hata': f'Operatör bulunamadı: {op}'}), 403
-            eslesen = next((r for r in rows if (r['pin'] or '0000') == pin), None)
-            if eslesen is None:
-                return jsonify({'hata': 'PIN yanlış'}), 403
-            g.operator_adi = op
-            g.operator_lokasyon = eslesen['lokasyon'] or 'TK2'
-        elif op or pin:
-            return jsonify({'hata': 'Operatör adı ve PIN birlikte gönderilmeli'}), 403
+        hata = _istek_operatoru()
+        if hata:
+            return hata
+        if not g.operator_adi and not panel_kullanici() and not _yerel_ag_istegi():
+            return _oturum_gerekli_yaniti()
         return f(*args, **kwargs)
     return wrapper
+
+
+def yazma_yetkisi(izin=None, admin=False, operator=False, ic_ag=False):
+    """panel_gerekli'nin PAYLAŞILAN ekranlara uygun hâli (2026-12-23).
+
+    izin : panel sayfa izni; tek ad ya da liste (biri yeter), None = her oturum
+    admin: yalnız yönetici
+    operator=True → geçerli operatör PIN'i de yeter (mobil Fikstür / Robot Uyumu)
+    ic_ag=True    → fabrika ağından oturumsuz da olur (andon TV'si, AS400 okuyucu)"""
+    izinler = (izin,) if isinstance(izin, str) else tuple(izin or ())
+
+    def dekorator(fn):
+        @wraps(fn)
+        def sarmal(*args, **kwargs):
+            if operator:
+                hata = _istek_operatoru()
+                if hata:
+                    return hata
+                if g.operator_adi:
+                    return fn(*args, **kwargs)
+            ku = panel_kullanici()
+            if ku and (ku['admin'] or (not admin and (
+                    not izinler or any(i in ku['izinler'] for i in izinler)))):
+                g.panel_ku = ku
+                return fn(*args, **kwargs)
+            if ic_ag and _yerel_ag_istegi():
+                return fn(*args, **kwargs)
+            if ku:
+                return jsonify({'hata': 'Bu işlem için yetkiniz yok'}), 403
+            return _oturum_gerekli_yaniti()
+        return sarmal
+    return dekorator
+
+
+# ─────────────────────────────────────────────────────────────
+# KISA ÖNBELLEK — aynı anda gelen AYNI okuma isteği bir kez hesaplanır (2026-12-23)
+# ─────────────────────────────────────────────────────────────
+# yavas_istek_log: tünel takılıp açılınca andon ekranlarının birikmiş istekleri aynı
+# saniyede 10–47 tane birden geliyor; her biri DB'ye de yazdığı için birbirini kilitliyor
+# ve 0,2 sn'lik yanıt 9–21 sn'ye çıkıyordu. Aynı adres birkaç saniye içinde yeniden
+# sorulursa hazır yanıt verilir; bekleyenler ilk hesabın sonucunu paylaşır.
+# Herhangi bir /api yazması önbelleği geçersiz kılar → kaydeden kişi eski veri görmez.
+_KISA_ONBELLEK = {}
+_KISA_SURUM = [0]
+
+
+def kisa_onbellek(saniye):
+    import threading
+    import time as _t
+
+    def dekorator(fn):
+        @wraps(fn)
+        def sarmal(*args, **kwargs):
+            if len(_KISA_ONBELLEK) > 200:
+                _KISA_ONBELLEK.clear()
+            k = _KISA_ONBELLEK.setdefault(
+                request.full_path, {'kilit': threading.Lock(), 'govde': None, 'ts': 0, 'surum': -1})
+            with k['kilit']:
+                surum = _KISA_SURUM[0]
+                if k['govde'] is not None and k['surum'] == surum and _t.monotonic() - k['ts'] < saniye:
+                    return app.response_class(k['govde'], mimetype='application/json')
+                yanit = app.make_response(fn(*args, **kwargs))
+                if yanit.status_code == 200:
+                    k.update(govde=yanit.get_data(), ts=_t.monotonic(), surum=surum)
+                return yanit
+        return sarmal
+    return dekorator
+
+
+@app.after_request
+def _kisa_onbellek_gecersiz(resp):
+    if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.path.startswith('/api/'):
+        _KISA_SURUM[0] += 1
+    return resp
 
 
 def _vardiya_sahibi_kontrol(vardiya_id):
@@ -1745,19 +1866,36 @@ def _bukum_op_coz(c, gelen, ref, bolum, lokasyon, hat=None):
     return yeni
 
 
-def _uretim_sayac_senkron(conn, vardiya_id):
+# Bu süreden eski başlayan AÇIK vardiya unutulmuştur: sayacı canlı sayılmaz (2026-12-23).
+UNUTULMUS_VARDIYA_SAAT = 16
+
+
+def _vardiya_baslangic_dt(vardiya):
+    return _ts_parse(f"{vardiya['tarih']} {str(vardiya['baslangic_saati'] or '')[:5]}")
+
+
+def _uretim_sayac_senkron(conn, vardiya_id, biti_ts=None):
     """Auto modlu (sayac_otomatik=1) üretim kayıtlarının ok_adet'ini sensör sayımıyla
     günceller. GET /api/vardiya ve OEE okumadan önce çağrılır, böylece liste/rapor/OEE
     hep güncel sensör sayısını gösterir. İki sayaç kaynağı:
       • test_cihaz_id dolu → Cofle test cihazı (test_sonuclari, başarılı test)
-      • aksi + robot allowlist'te → ESP32 pulse (pilot.db)"""
+      • aksi + robot allowlist'te → ESP32 pulse (pilot.db)
+
+    biti_ts verilirse sayım o anda biter (geriye dönük kapanış). Verilmezse sayım ŞİMDİye
+    kadardır; bu yüzden UNUTULMUŞ açık vardiyada hiç çalışmaz — günler sonra açılıp
+    bakılan vardiyaya sonraki günlerin üretimi yazılıyordu (2026-12-23)."""
     try:
         v = conn.execute(
-            "SELECT COALESCE(bolum,'kaynak') as bolum, robot_no FROM vardiyalar WHERE id=?",
+            "SELECT COALESCE(bolum,'kaynak') as bolum, robot_no, tarih, baslangic_saati "
+            "FROM vardiyalar WHERE id=?",
             (vardiya_id,)
         ).fetchone()
         if not v:
             return
+        if biti_ts is None:
+            _bas = _vardiya_baslangic_dt(v)
+            if _bas and datetime.now() - _bas > timedelta(hours=UNUTULMUS_VARDIYA_SAAT):
+                return
         rows = conn.execute(
             "SELECT id, istasyon, sayac_baslangic_ts, test_cihaz_id, referans_kodu, "
             "       COALESCE(bukum_operasyon, 1) AS bukum_operasyon, "
@@ -1778,13 +1916,13 @@ def _uretim_sayac_senkron(conn, vardiya_id):
                 v['bolum'], v['robot_no'], r['istasyon'] or 0)
             if r['test_cihaz_id']:
                 cnt = _test_basari_say(conn, r['test_cihaz_id'], r['referans_kodu'],
-                                       r['sayac_baslangic_ts'])
+                                       r['sayac_baslangic_ts'], biti_ts=biti_ts)
             elif robot_allow:
                 # Aynı makinede aynı referansta başka canlı kayıt varsa sinyal
                 # PAYLAŞILIR (bkz. _sayac_oku) — yoksa tek sorgulu eski yol.
                 cnt = _sayac_oku(conn, vardiya_id, r['id'], v['bolum'], v['robot_no'],
                                  r['istasyon'] or 0, r['sayac_baslangic_ts'],
-                                 r['referans_kodu'], canli=canli)
+                                 r['referans_kodu'], biti_ts=biti_ts, canli=canli)
                 cnt = _bukum_bol(cnt, _sinyal_bolen(v['robot_no'], r['istasyon'] or 0,
                                                    r['bukum_operasyon']))
             else:
@@ -3616,8 +3754,9 @@ def vardiya_bugun():
 VARDIYA_OTO_KAPAT_SAAT = KUR.vardiya_oto_kapat((16, 30))
 
 
-def _vardiya_kapat_uygula(conn, vardiya, bitis):
+def _vardiya_kapat_uygula(conn, vardiya, bitis, biti_ts=None):
     """Bir vardiyayı kapatır. (sure_dk, hata) döner; hata varsa kapatılmadı.
+    biti_ts: geriye dönük kapanışta sayacın duracağı an (sonraki günün sinyali sayılmasın).
 
     ORTAK GÖVDE: hem operatörün kapat düğmesi hem otomatik kapatma işi (16:30) buradan
     geçer. Ayrı yazılsalardı biri güncellenip diğeri unutulurdu — kapanış
@@ -3641,7 +3780,7 @@ def _vardiya_kapat_uygula(conn, vardiya, bitis):
     # otomatik modu kapat. Yoksa kayıt sayac_otomatik=1 kaldığı için sonraki okumalar
     # (mobil GET/OEE) vardiya KAPANDIKTAN sonraki pulse'ları da bu kayda yazar —
     # yeni vardiyayla ÇİFT SAYIM olur.
-    _uretim_sayac_senkron(conn, vardiya['id'])
+    _uretim_sayac_senkron(conn, vardiya['id'], biti_ts=biti_ts)
     c.execute("UPDATE uretim_kayitlari SET sayac_otomatik=0 "
               "WHERE vardiya_id=? AND sayac_otomatik=1", (vardiya['id'],))
     # Hâlâ açık üretim kayıtlarının penceresi VARDİYANIN BİTİŞİNDE kapanır
@@ -3661,6 +3800,74 @@ def _vardiya_kapat_uygula(conn, vardiya, bitis):
     return fark_dk, None
 
 
+def _vardiya_son_hareket(conn, vardiya):
+    """Unutulmuş vardiyada iz bırakan SON işlem: üretim/duruş kaydı damgası ya da makinenin
+    son sayaç sinyali. Vardiya başlangıcı ile ertesi sabah 06:00 arasında aranır (sabah
+    vardiyasının hareketi buraya karışmasın). Hiç iz yoksa None."""
+    bas = _vardiya_baslangic_dt(vardiya)
+    if not bas:
+        return None
+    ust = datetime.combine(bas.date() + timedelta(days=1), datetime.min.time()) + timedelta(hours=6)
+    kayitlar = conn.execute("SELECT * FROM uretim_kayitlari WHERE vardiya_id=?", (vardiya['id'],)).fetchall()
+    adaylar = [r[k] for r in kayitlar for k in ('created_at', 'baslangic_ts', 'bitis_ts', 'tamamlandi_ts')]
+    for r in conn.execute("SELECT created_at, bitis_ts FROM duruslar WHERE vardiya_id=?", (vardiya['id'],)):
+        adaylar += [r['created_at'], r['bitis_ts']]
+    pilot_db = _pilot_db_yolu()
+    if os.path.exists(pilot_db):
+        import sqlite3 as _sq
+        pc = _sq.connect(pilot_db, timeout=5.0)
+        try:
+            for r in kayitlar:
+                if not (r['sayac_otomatik'] and r['sayac_baslangic_ts']):
+                    continue
+                ist = int(r['istasyon'] or 0)
+                cihaz = _sayac_cihazi(vardiya['bolum'] or 'kaynak', vardiya['robot_no'], ist)
+                s = pc.execute("SELECT MAX(ts) FROM sayac_olaylari WHERE bolum=? AND robot_no=? AND ts>=? AND ts<?",
+                               (_fw_bolum(vardiya['bolum'] or 'kaynak', cihaz), cihaz,
+                                r['sayac_baslangic_ts'], _ts_metin(ust))).fetchone()
+                adaylar.append(s[0] if s else None)
+        except Exception as e:
+            print(f'[OTO-KAPAT] son sinyal okunamadi: {e}')
+        finally:
+            pc.close()
+    zamanlar = [z for z in (_ts_parse(x) for x in adaylar if x) if z and bas <= z < ust]
+    return max(zamanlar) if zamanlar else None
+
+
+# Unutulan vardiya en çok bu kadar gün geriye taranır: iş her gün koştuğu için bir gün
+# yeter, hafta sonu/kesinti payı bırakıldı. Daha eski kayıtlara KENDİLİĞİNDEN dokunulmaz.
+UNUTULAN_GERI_GUN = 7
+
+
+def _unutulan_vardiyalari_kapat(conn, saat):
+    """ÖNCEKİ günlerden açık kalanları kapatır (2026-12-23). Günlük iş yalnız BUGÜNÜN
+    vardiyalarına bakıyor, akşam başlayanı atlıyordu: atlanan vardiya bir daha hiç
+    kapanmıyordu (187 kayıt birikmiş). Gündüz başlayan → normal kapanış saati; akşam
+    başlayan → bıraktığı son iz (yoksa başladığı an, süre 0 = OEE'ye girmez)."""
+    n = 0
+    for v in conn.execute(
+            "SELECT * FROM vardiyalar WHERE tarih < date('now','localtime') "
+            "AND tarih >= date('now','localtime',?) AND COALESCE(durum,'acik') != 'kapali'",
+            ('-%d days' % UNUTULAN_GERI_GUN,)).fetchall():
+        bas = _vardiya_baslangic_dt(v)
+        if not bas or datetime.now() - bas <= timedelta(hours=UNUTULMUS_VARDIYA_SAAT):
+            continue
+        if (bas.hour, bas.minute) <= VARDIYA_OTO_KAPAT_SAAT:
+            bitis = _ts_parse(f"{v['tarih']} {saat}")
+        else:
+            _son = _vardiya_son_hareket(conn, v)
+            # +1 dk: bitiş anı sayıma dahil değil, son sinyalin kendisi dışarıda kalmasın
+            bitis = _son + timedelta(minutes=1) if _son else bas
+        sure, hata = _vardiya_kapat_uygula(conn, v, bitis.strftime('%H:%M'), biti_ts=_ts_metin(bitis))
+        if hata:
+            print(f"[OTO-KAPAT] unutulan kapatılamadı #{v['id']}: {hata}")
+            continue
+        n += 1
+        print(f"[OTO-KAPAT] unutulan: {v['tarih']} {v['operator_adi']} / {v['robot_no']} "
+              f"({v['baslangic_saati']}→{bitis:%H:%M}, {sure} dk)")
+    return n
+
+
 def vardiya_oto_kapat_job():
     """VARDIYA_OTO_KAPAT_SAAT (Cofle 16:30, Aspanda 18:30) — o güne ait AÇIK kalan tüm vardiyaları kapatır.
 
@@ -3670,11 +3877,13 @@ def vardiya_oto_kapat_job():
     kullanılsaydı işin geç çalıştığı günlerde vardiya süresi şişerdi.
 
     GECE VARDİYASI: başlangıcı bitişten SONRA olan vardiya (22:00 → 16:30)
-    ertesi güne taşan bir vardiyadır, otomatik kapatılmaz — 16:30'da kapatmak
-    onu 18,5 saatlik gösterirdi. Onlar kendi akışında kapanır."""
+    ertesi güne taşan bir vardiyadır, AYNI GÜN kapatılmaz — 16:30'da kapatmak
+    onu 18,5 saatlik gösterirdi. Operatör de kapatmazsa ertesi günkü koşu
+    _unutulan_vardiyalari_kapat ile bıraktığı son izde kapatır."""
     saat = '%02d:%02d' % VARDIYA_OTO_KAPAT_SAAT
     conn = db_connect()
     try:
+        _unutulan_vardiyalari_kapat(conn, saat)
         bugun = date.today().isoformat()
         acik = conn.execute(
             "SELECT * FROM vardiyalar WHERE tarih=? AND COALESCE(durum,'acik') != 'kapali'",
@@ -3860,7 +4069,8 @@ def vardiya_hat_degistir(vid):
         aktif = c.execute(
             "SELECT id, istasyon, sayac_baslangic_ts, referans_kodu, "
             "       COALESCE(bukum_operasyon,1) AS bukum_operasyon, "
-            "       COALESCE(paket_adedi,1) AS paket_adedi "
+            "       COALESCE(paket_adedi,1) AS paket_adedi, "
+            "       COALESCE(sayac_devir_adet,0) AS sayac_devir_adet "
             "FROM uretim_kayitlari "
             "WHERE vardiya_id=? AND sayac_otomatik=1 AND sayac_baslangic_ts IS NOT NULL",
             (vid,)
@@ -3873,6 +4083,9 @@ def vardiya_hat_degistir(vid):
             fcnt = _paket_carp(_bukum_bol(fcnt, _sinyal_bolen(eski_robot, o['istasyon'] or 0,
                                                               o['bukum_operasyon'])),
                                o['paket_adedi'])
+            # DEVİR: 'tamamlandı'dan geri alınan kaydın önceki adedi (uretim_ekle ile aynı;
+            # 2026-12-23'e kadar burada unutulmuştu, masa değişince devir siliniyordu)
+            fcnt = _devir_ekle(fcnt, o['sayac_devir_adet'])
             # BİTİŞ DAMGASI ŞART (2026-08-26): paylaşım hesabı pencereleri artık
             # bitis_ts ile sınırlıyor. Damgasız donan kayıt "hâlâ paylaşıyor"
             # sayılır ve ortağının payını gereksiz yere küçültürdü.
@@ -3957,6 +4170,28 @@ def vardiya_guncelle(vid):
 # ÜRETİM API
 # ─────────────────────────────────────────────────────────────
 
+def _sayi_hatasi(d, alanlar, ust, birim):
+    """Eksi / sayı olmayan / aşırı büyük girişte kullanıcıya gösterilecek mesaj, yoksa None."""
+    for alan, ad in alanlar:
+        ham = d.get(alan)
+        if ham in (None, ''):
+            continue
+        try:
+            n = int(ham)
+        except (ValueError, TypeError):
+            return f'{ad} sayı olmalı: {ham!r}'
+        if n < 0:
+            return f'{ad} eksi olamaz ({n})'
+        if n > ust:
+            return f'{ad} çok büyük: {n} {birim} — en çok {ust} girilebilir'
+    return None
+
+
+_ADET_ALANLARI = (('ok_adet', 'OK adedi'), ('nok_adet', 'NOK adedi'), ('tamir_adet', 'Tamir adedi'))
+_ADET_UST = 50000        # bugüne kadarki en yüksek kayıt 7.780
+_DURUS_UST_DK = 1440     # bir duruş bir günü aşamaz (3000 dk girilmiş kayıt vardı)
+
+
 @app.route('/api/uretim', methods=['POST'])
 @operator_required
 def uretim_ekle():
@@ -3991,6 +4226,10 @@ def uretim_ekle():
 
         # Birden fazla kayıt gelebilir
         satirlar = data.get('satirlar', [data])
+        for satir in satirlar:
+            hata = _sayi_hatasi(satir, _ADET_ALANLARI, _ADET_UST, 'adet')
+            if hata:
+                return jsonify({'hata': hata}), 400
         tek_satir = (len(satirlar) == 1)
         simdi = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
@@ -4265,6 +4504,9 @@ def uretim_guncelle(uid):
         if not ok:
             return jsonify({'hata': hata}), 403
     data = request.get_json() or {}
+    hata = _sayi_hatasi(data, _ADET_ALANLARI, _ADET_UST, 'adet')
+    if hata:
+        return jsonify({'hata': hata}), 400
     conn = None
     try:
         conn = get_db()
@@ -4282,14 +4524,17 @@ def uretim_guncelle(uid):
         # (composite UNIQUE sonrası aynı kod iki tesiste olabilir; yanlış tesisin ct'si çekilmesin)
         if ct <= 0 and ref:
             v_lok_row = c.execute(
-                "SELECT COALESCE(lokasyon,'TK2') as lok FROM vardiyalar WHERE id = ?",
+                "SELECT COALESCE(lokasyon,'TK2') as lok, COALESCE(bolum,'kaynak') as bolum "
+                "FROM vardiyalar WHERE id = ?",
                 (mevcut['vardiya_id'],)
             ).fetchone()
             v_lok = v_lok_row['lok'] if v_lok_row else 'TK2'
+            v_bol = v_lok_row['bolum'] if v_lok_row else 'kaynak'
             ref_row = c.execute(
                 "SELECT hedef_cycle_time_sn FROM referans_listesi "
-                "WHERE UPPER(REPLACE(referans_kodu,' ',''))=UPPER(REPLACE(?,' ','')) AND COALESCE(lokasyon,'TK2')=?",
-                (ref, v_lok)
+                "WHERE UPPER(REPLACE(referans_kodu,' ',''))=UPPER(REPLACE(?,' ','')) AND COALESCE(lokasyon,'TK2')=? "
+                "ORDER BY (COALESCE(bolum,'kaynak') = ?) DESC LIMIT 1",   # uretim_ekle ile aynı tercih
+                (ref, v_lok, v_bol)
             ).fetchone()
             if ref_row:
                 ct = float(ref_row['hedef_cycle_time_sn'] or 0)
@@ -4358,6 +4603,7 @@ def uretim_guncelle(uid):
 
 
 @app.route('/api/uretim/ct_guncelle', methods=['POST'])
+@yazma_yetkisi(admin=True)
 def uretim_ct_toplu_guncelle():
     """Tum uretim kayitlarinda cycle_time_sn eksik olanlari referans listesinden toplu guncelle."""
     conn = get_db()
@@ -4573,6 +4819,10 @@ def durus_ekle():
 
     # Birden fazla duruş gelebilir
     satirlar = data.get('satirlar', [data])
+    for satir in satirlar:
+        hata = _sayi_hatasi(satir, (('sure_dk', 'Duruş süresi'),), _DURUS_UST_DK, 'dk')
+        if hata:
+            return jsonify({'hata': hata}), 400
 
     conn = None
     try:
@@ -4650,6 +4900,9 @@ def durus_guncelle(did):
         sure_dk_val = int(data.get('sure_dk', 0) or 0)
     except (ValueError, TypeError):
         return jsonify({'hata': f"Süre sayısal olmalı: {data.get('sure_dk')!r}"}), 400
+    hata = _sayi_hatasi(data, (('sure_dk', 'Duruş süresi'),), _DURUS_UST_DK, 'dk')
+    if hata:
+        return jsonify({'hata': hata}), 400
     conn = get_db()
     c = conn.cursor()
     mevcut = c.execute(
@@ -6524,6 +6777,7 @@ def kaynak_eoq_listesi():
 
 
 @app.route('/api/kaynak_eoq', methods=['POST'])
+@yazma_yetkisi(ic_ag=True)
 def kaynak_eoq_kaydet():
     """EOQ yaz. Tek kayıt (panelden elle) ya da TOPLU (AS400 okuyucusu).
 
@@ -6824,22 +7078,11 @@ def operator_oturum_ac():
     lokasyon = (data.get('lokasyon') or request.args.get('lokasyon') or '').strip()
     if not op or not pin:
         return jsonify({'hata': 'operator_adi ve pin zorunlu'}), 400
-    conn = get_db()
-    # lokasyon verildiyse o lokasyondaki operatörü seç (ad artık lokasyonlar arası tek değil);
-    # verilmezse ilk eşleşen (geriye dönük uyum).
-    # ÇOKLU BÖLÜM: UNIQUE(ad, bolum, lokasyon) sonrası aynı kişinin bölüm başına satırı
-    # olabilir — herhangi bir satırın PIN'i tutarsa giriş başarılı (satırlar tek PIN paylaşır,
-    # import + PIN güncelleme bunu korur).
-    if lokasyon:
-        rows = conn.execute("SELECT pin, bolum, COALESCE(lokasyon,'TK2') as lokasyon FROM operatorler WHERE ad=? AND COALESCE(lokasyon,'TK2')=?", (op, lokasyon)).fetchall()
-    else:
-        rows = conn.execute("SELECT pin, bolum, COALESCE(lokasyon,'TK2') as lokasyon FROM operatorler WHERE ad=?", (op,)).fetchall()
-    conn.close()
-    if not rows:
-        return jsonify({'hata': f'Operatör bulunamadı: {op}'}), 403
-    eslesen = next((r for r in rows if (r['pin'] or '0000') == pin), None)
-    if eslesen is None:
-        return jsonify({'hata': 'PIN yanlış'}), 403
+    # lokasyon verildiyse o tesisteki operatör; ÇOKLU BÖLÜM: aynı kişinin bölüm başına
+    # satırı olabilir, herhangi birinin PIN'i tutarsa giriş başarılı (satırlar tek PIN paylaşır).
+    eslesen, hata = _operator_pin_dogrula(op, pin, lokasyon)
+    if hata:
+        return jsonify({'hata': hata[0]}), hata[1]
     return jsonify({
         'basarili':     True,
         'operator_adi': op,
@@ -6954,6 +7197,7 @@ def operator_sil(oid):
 
 
 @app.route('/api/import_excel', methods=['POST'])
+@yazma_yetkisi(izin=('referanslar', 'operatorler'))
 def excel_import():
     """Excel dosyalarından verileri çeker.
     ?bolum=kaynak|montaj|metal → sadece o bölümün dosyası;
@@ -6982,6 +7226,7 @@ def excel_import():
 
 
 @app.route('/api/veri/import_tum', methods=['POST'])
+@yazma_yetkisi(admin=True)
 def veri_import_tum():
     """Tüm Excel sayfalarını okuyup DB'yi günceller (tek tıkla import).
     Kapsam: referans + operatör (3 bölüm), robot program, fikstür raf.
@@ -7050,6 +7295,7 @@ def referans_teyit_guncelle():
 
 
 @app.route('/api/saha_cihazlari', methods=['GET'])
+@kisa_onbellek(2)
 def saha_cihazlari():
     """Beklenen tüm saha cihazlarının durumu (kaynak/montaj/metal).
 
@@ -8067,6 +8313,7 @@ def api_pair_cycle():
 
 
 @app.route('/api/referans/sureler', methods=['PATCH'])
+@yazma_yetkisi(izin='referanslar')
 def referans_sureler_guncelle():
     """Bir referansın kaynak ve söktak sürelerini günceller.
     Body: {referans_kodu, kaynak_suresi_sn, soktak_suresi_sn}
@@ -8134,6 +8381,7 @@ def referans_sureler_guncelle():
 
 
 @app.route('/api/veri/arsivle_simdi', methods=['POST'])
+@yazma_yetkisi(admin=True)
 def veri_arsivle_simdi():
     """Manuel tetik — 18:00'lık otomatik arşivin elle çalıştırılması."""
     try:
@@ -9976,6 +10224,7 @@ def durus_sebepleri_api():
 
 
 @app.route('/api/export_arsiv', methods=['POST'])
+@yazma_yetkisi(admin=True)
 def export_arsiv_endpoint():
     """Verileri masaüstündeki UretimTakipArsiv.xlsx dosyasina yaz."""
     data = request.get_json() or {}
@@ -10391,6 +10640,7 @@ def ozet():
                 'olculebilir': oee_data.get('olculebilir', True),
                 'ct_tanimsiz_ref': oee_data.get('ct_tanimsiz_ref', []),
                 'ct_tanimsiz_adet': oee_data.get('ct_tanimsiz_adet', 0),
+                'olculemez_neden': oee_data.get('olculemez_neden', ''),
 
                 'makineler': _mak,            # boşsa robot_no zaten makinedir
                 'operator': oee_data['operator'],
@@ -10451,7 +10701,8 @@ def ozet():
         'ort_oee': ort_oee,
         # ort_oee'ye GİRMEYEN ölçülemeyen vardiyalar (cycle süresi tanımsız) — panel yazar
         'ort_oee_olculemeyen': [{'robot': o.get('robot'), 'makineler': o.get('makineler') or [],
-                                 'bolum': o.get('bolum'), 'ct_tanimsiz_ref': o.get('ct_tanimsiz_ref', [])}
+                                 'bolum': o.get('bolum'), 'ct_tanimsiz_ref': o.get('ct_tanimsiz_ref', []),
+                                 'tarih': o.get('tarih'), 'neden': o.get('olculemez_neden', '')}
                                 for o in oee_listesi if not o.get('olculebilir', True)],
         # Son günlük rapor maili gönderilemediyse Fabrika Özeti bandında görünür
         'mail_uyari': _mail_uyari(),
@@ -10663,16 +10914,14 @@ def rapor_api():
             kalite = round((r['toplam_ok'] or 0) / toplam * 100, 1) if toplam > 0 else 0
             # Hedef CT'yi referans listesinden al — rapor lokasyon filtreliyse o tesisin satırı
             # (composite UNIQUE sonrası aynı kod TK1+TK2'de olabilir)
-            if lokasyon:
-                ref_row = c.execute(
-                    "SELECT hedef_cycle_time_sn FROM referans_listesi WHERE referans_kodu = ? AND COALESCE(lokasyon,'TK2') = ?",
-                    (r['referans_kodu'], lokasyon)
-                ).fetchone()
-            else:
-                ref_row = c.execute(
-                    'SELECT hedef_cycle_time_sn FROM referans_listesi WHERE referans_kodu = ?',
-                    (r['referans_kodu'],)
-                ).fetchone()
+            # Kod yazımı (boşluk/harf) farkı ve başka bölümün süresi karışmasın: önce
+            # raporun bölümündeki satır, yoksa süresi tanımlı herhangi biri.
+            ref_row = c.execute(
+                "SELECT hedef_cycle_time_sn FROM referans_listesi "
+                "WHERE UPPER(REPLACE(referans_kodu,' ',''))=UPPER(REPLACE(?,' ','')) "
+                "AND (?='' OR COALESCE(lokasyon,'TK2')=?) "
+                "ORDER BY (COALESCE(bolum,'kaynak')=?) DESC, (COALESCE(hedef_cycle_time_sn,0)>0) DESC LIMIT 1",
+                (r['referans_kodu'], lokasyon, lokasyon, bolum)).fetchone()
             hedef_ct = ref_row['hedef_cycle_time_sn'] if ref_row else 0
 
             sonuclar.append({
@@ -10692,59 +10941,49 @@ def rapor_api():
 
     elif rapor_tipi == 'teep':
         # TEEP Selalesi
-        # 1) Takvim suresi
+        # 2026-12-23 DÜZELTME: (1) takvim süresi MAKİNE SAYISIYLA çarpılır — tek makinelik
+        # takvime 40 makinenin vardiyası sığdırılıyor, TEEP %516 çıkıyordu; (2) süreler
+        # hesapla_oee'den gelir — eski LEFT JOIN aynı kod birden çok bölümde kayıtlıysa
+        # üretimi katlıyor (TK1 plastik 1,37 kat), telin adım/hat süresini hiç görmüyordu;
+        # (3) vardiya başına kırpma ve 'ölçülemeyen vardiya' kuralı diğer OEE'lerle aynı.
         from datetime import timedelta
         d_bas = datetime.strptime(tarih_bas, '%Y-%m-%d').date()
         d_bit = datetime.strptime(tarih_bit, '%Y-%m-%d').date()
         gun_sayisi = max((d_bit - d_bas).days + 1, 1)
-        takvim_dk = gun_sayisi * 24 * 60  # 24h x gun
 
-        # 2) Toplam vardiya suresi — açık vardiyalarda "o ana kadar geçen süre" (canlı)
-        v_rows = c.execute(f'SELECT v.* FROM vardiyalar v WHERE {sart}', params).fetchall()
-        toplam_vardiya_dk = sum(_vardiya_efektif_dk(v) for v in v_rows)
+        tum = [o for o in (hesapla_oee(r['id']) for r in c.execute(
+            f'SELECT v.id FROM vardiyalar v WHERE {sart}', params).fetchall()) if o]
+        olculen = [o for o in tum if o.get('olculebilir', True)]
+        olculen_id = {o['vardiya_id'] for o in olculen}
 
-        # 3) Planli duruslar
-        row = c.execute(f'''
-            SELECT COALESCE(SUM(d.sure_dk), 0) as toplam
-            FROM duruslar d JOIN vardiyalar v ON v.id = d.vardiya_id
-            WHERE {sart} AND d.durus_tipi = 'planli'
-        ''', params).fetchone()
-        planli_durus_dk = row['toplam']
+        # Çalışan makineler: hattı üretim kaydında seçilen bölümlerde kaydın makinesi
+        makineler = set()
+        for r in c.execute(f'''
+                SELECT DISTINCT v.id, COALESCE(v.lokasyon,'TK2') AS lok, COALESCE(v.bolum,'kaynak') AS bolum,
+                       v.robot_no, COALESCE(u.istasyon,0) AS istasyon
+                FROM vardiyalar v LEFT JOIN uretim_kayitlari u ON u.vardiya_id = v.id
+                WHERE {sart}''', params).fetchall():
+            if r['id'] in olculen_id:
+                makineler.add((r['lok'], r['bolum'], kayit_hatti(r['robot_no'], r['istasyon'])))
+        # Hattı seçilmemiş eski kayıt, aynı bölümde makinesi belli kayıt varken ayrı makine sayılmaz
+        makineler = {m for m in makineler
+                     if m[2] not in HAT_MAKINELERI
+                     or not any(n[:2] == m[:2] and n[2] != m[2] for n in makineler)}
+        makine_sayisi = max(len(makineler), 1)
+        takvim_dk = gun_sayisi * 24 * 60 * makine_sayisi
 
-        # 4) Plansiz duruslar
-        row = c.execute(f'''
-            SELECT COALESCE(SUM(d.sure_dk), 0) as toplam
-            FROM duruslar d JOIN vardiyalar v ON v.id = d.vardiya_id
-            WHERE {sart} AND d.durus_tipi = 'plansiz'
-        ''', params).fetchone()
-        plansiz_durus_dk = row['toplam']
+        # 2-6) Vardiya, duruş ve çalışma süreleri
+        toplam_vardiya_dk = sum(o['toplam_vardiya_dk'] for o in olculen)
+        net_plan_dk = sum(o['net_plan_dk'] for o in olculen)
+        planli_durus_dk = toplam_vardiya_dk - net_plan_dk
+        fiili_calisma_dk = sum(o['calisma_suresi_dk'] for o in olculen)
+        plansiz_durus_dk = net_plan_dk - fiili_calisma_dk
 
-        # 5) Net plan suresi
-        net_plan_dk = max(0, toplam_vardiya_dk - planli_durus_dk)
-        # 6) Fiili calisma
-        fiili_calisma_dk = max(0, net_plan_dk - plansiz_durus_dk)
-
-        # 7) Uretim verileri
-        uretim_rows = c.execute(f'''
-            SELECT u.ok_adet, u.nok_adet, u.cycle_time_sn,
-                   r.hedef_cycle_time_sn as guncel_ct
-            FROM uretim_kayitlari u
-            JOIN vardiyalar v ON v.id = u.vardiya_id
-            LEFT JOIN referans_listesi r ON u.referans_kodu = r.referans_kodu
-            WHERE {sart}
-        ''', params).fetchall()
-
-        toplam_ok = sum(r['ok_adet'] for r in uretim_rows)
-        toplam_nok = sum(r['nok_adet'] for r in uretim_rows)
+        # 7) Üretim: ölçülemeyen vardiyaların adedi de TOPLAMDA görünür
+        toplam_ok = sum(o['toplam_ok'] for o in tum)
+        toplam_nok = sum(o['toplam_nok'] for o in tum)
         toplam_uretim = toplam_ok + toplam_nok
-
-        # Ideal uretim suresi (sn -> dk)
-        ideal_uretim_sn = 0
-        for r in uretim_rows:
-            ct = r['guncel_ct'] if (r['guncel_ct'] and r['guncel_ct'] > 0) else (r['cycle_time_sn'] or 0)
-            adet = r['ok_adet'] + r['nok_adet']
-            ideal_uretim_sn += adet * ct
-        ideal_uretim_dk = ideal_uretim_sn / 60
+        ideal_uretim_dk = sum(min(o['gercek_uretim_sn'] / 60, o['calisma_suresi_dk']) for o in olculen)
 
         # Performans kaybi
         performans_kaybi_dk = max(0, fiili_calisma_dk - ideal_uretim_dk)
@@ -10784,6 +11023,8 @@ def rapor_api():
             'rapor_tipi': 'teep',
             'tarih': {'bas': tarih_bas, 'bit': tarih_bit},
             'gun_sayisi': gun_sayisi,
+            'makine_sayisi': makine_sayisi,
+            'olculemeyen_vardiya': len(tum) - len(olculen),
             'selale': {
                 'takvim_dk': takvim_dk,
                 'uretilmeyen_dk': round(uretilmeyen_dk, 1),
@@ -10829,6 +11070,7 @@ def get_fikstur_listesi():
     return jsonify(kayitlar)
 
 @app.route('/api/fikstur', methods=['POST'])
+@yazma_yetkisi(izin='fikstur', operator=True)
 def kaydet_fikstur():
     """Yeni fikstür adresi ekle veya mevcut olanı güncelle, ODS'yi de güncelle."""
     data = request.json
@@ -10864,6 +11106,7 @@ def kaydet_fikstur():
 
 
 @app.route('/api/fikstur/ods_import', methods=['POST'])
+@yazma_yetkisi(izin='fikstur')
 def fikstur_ods_import():
     """ODS dosyasındaki tüm kayıtları DB'ye aktarır (zaten varsa atlar)."""
     kayitlar = _ods_kayitlari_oku()
@@ -10888,6 +11131,7 @@ def fikstur_ods_import():
 
 
 @app.route('/api/fikstur/<int:id>', methods=['DELETE'])
+@yazma_yetkisi(izin='fikstur', operator=True)
 def sil_fikstur(id):
     """Fikstür adresini sil ve ODS'yi güncelle."""
     conn = get_db()
@@ -10920,6 +11164,7 @@ def get_referans_uyum():
     return jsonify(kayitlar)
 
 @app.route('/api/referans_uyum', methods=['POST'])
+@yazma_yetkisi(izin='fikstur', operator=True)
 def kaydet_referans_uyum():
     data = request.json
     ref = data.get('referans_kodu', '').strip()
@@ -10940,6 +11185,7 @@ def kaydet_referans_uyum():
     return jsonify({'message': 'Uyum kaydedildi.'})
 
 @app.route('/api/referans_uyum/<int:id>', methods=['DELETE'])
+@yazma_yetkisi(izin='fikstur', operator=True)
 def sil_referans_uyum(id):
     conn = get_db()
     c = conn.cursor()
@@ -10949,6 +11195,7 @@ def sil_referans_uyum(id):
     return jsonify({'message': 'Silindi.'})
 
 @app.route('/api/referans_uyum/ods_import', methods=['POST'])
+@yazma_yetkisi(izin='fikstur')
 def referans_uyum_ods_import():
     kayitlar = _ods_uyum_oku()
     if not kayitlar:
@@ -10981,6 +11228,7 @@ def get_robot_programlari():
     return jsonify(kayitlar)
 
 @app.route('/api/robot_programlari', methods=['POST'])
+@yazma_yetkisi(izin=('fikstur', 'referanslar'))
 def ekle_robot_programi():
     """Robot istasyon programı ekle (çoklu kayıt - INSERT)."""
     data = request.json
@@ -11007,6 +11255,7 @@ def ekle_robot_programi():
     return jsonify({'message': 'Robot programı eklendi.', 'id': new_id})
 
 @app.route('/api/robot_programlari/<int:id>', methods=['DELETE'])
+@yazma_yetkisi(izin=('fikstur', 'referanslar'))
 def sil_robot_programi(id):
     """Robot programı kaydını sil."""
     conn = get_db()
@@ -11033,6 +11282,7 @@ def is_atamalari_listesi():
     return jsonify([dict(r) for r in rows])
 
 @app.route('/api/robot_is_atamalari', methods=['POST'])
+@yazma_yetkisi(izin='is-yonetimi')
 def is_atamasi_ekle():
     """Yeni iş ataması ekle."""
     data = request.get_json() or {}
@@ -11057,6 +11307,7 @@ def is_atamasi_ekle():
     return jsonify({'basarili': True}), 201
 
 @app.route('/api/robot_is_atamalari/<int:id>', methods=['DELETE'])
+@yazma_yetkisi(izin='is-yonetimi')
 def is_atamasi_sil(id):
     """İş atamasını tamamlandı olarak işaretle (sil)."""
     conn = get_db()
@@ -11111,18 +11362,30 @@ def andon_robot_ayarlari_guncelle():
     conn.close()
     return jsonify({'basarili': True})
     
+# genel_ayarlar'da GİZLİ değerler de durur (push özel anahtarı, yedek anahtarının özeti,
+# ağ yolları). Andon ve ayar uçları oturumsuz okunduğu için yalnız görünüm ayarları
+# (andon_*) dışarı verilir ve yazılır (2026-12-23: eskiden tablonun TAMAMI dönüyordu).
+def _acik_ayarlar(conn):
+    return {r['anahtar']: r['deger'] for r in
+            conn.execute('SELECT anahtar, deger FROM genel_ayarlar').fetchall()
+            if r['anahtar'].startswith('andon_')}
+
+
 @app.route('/api/ayarlar', methods=['GET'])
 def get_ayarlar():
     conn = get_db()
-    rows = conn.execute('SELECT anahtar, deger FROM genel_ayarlar').fetchall()
+    ayarlar = _acik_ayarlar(conn)
     conn.close()
-    return jsonify({r['anahtar']: r['deger'] for r in rows})
+    return jsonify(ayarlar)
 
 @app.route('/api/ayarlar', methods=['POST'])
+@yazma_yetkisi(izin='andon-ayarlari')
 def save_ayarlar():
     data = request.get_json() or {}
     conn = get_db()
     for k, v in data.items():
+        if not str(k).startswith('andon_'):
+            continue
         conn.execute('INSERT OR REPLACE INTO genel_ayarlar (anahtar, deger) VALUES (?, ?)', (k, str(v)))
     conn.commit()
     conn.close()
@@ -12014,6 +12277,7 @@ def _andon_tk1_kartlar(vardiyalar, uretim_rows, vardiya_durus_map):
 
 
 @app.route('/api/andon', methods=['GET'])
+@kisa_onbellek(3)
 def andon_veri():
     """Andon TV için bugünün tüm üretim verilerini tek sorguda döndürür. ?bolum= ile filtrelenebilir.
     ?ekran=tk1 → TK1 birleşik ekranı (montaj + tel Son Montaj, masa kartları)."""
@@ -12358,7 +12622,7 @@ def andon_veri():
     referans_takip_list = [dict(row) for row in rt_rows]
 
     # Tum ayarlari yukle
-    ayarlar_rows = c.execute("SELECT anahtar, deger FROM genel_ayarlar").fetchall()
+    ayarlar = _acik_ayarlar(conn)
     
     response_data = {
         'tarih': bugun,
@@ -12380,8 +12644,7 @@ def andon_veri():
     }
     
     # Ayarlari response_data'ya entegre et
-    for row in ayarlar_rows:
-        response_data[row['anahtar']] = row['deger']
+    response_data.update(ayarlar)
         
     return jsonify(response_data)
 
@@ -12389,6 +12652,7 @@ def andon_veri():
 
 
 @app.route('/api/andon/mesaj', methods=['POST'])
+@yazma_yetkisi(izin='andon-ayarlari', ic_ag=True)
 def andon_mesaj_guncelle():
     """Andon TV kayan duyuru mesajını güncelle."""
     data = request.get_json() or {}

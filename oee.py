@@ -316,6 +316,13 @@ def hesapla_oee(vardiya_id):
             ct_tanimsiz_adet += _adet
             ct_tanimsiz_ref.add((r['referans_kodu'] or '?').strip())
     olculebilir = not (toplam_uretim > 0 and gercek_uretim_sn <= 0)
+    olculemez_neden = '' if olculebilir else 'cycle'
+    # SÜRESİ BİLİNMEYEN vardiya (2026-12-23): geçmiş günde AÇIK unutulmuş vardiyanın süresi
+    # 0'dır → A ve P sıfır çıkar, OEE %0 ortalamaya girerdi (Ağustos TK1 montaj %84,9
+    # yerine %54,6). Bu da sıfır değil BİLİNMİYOR'dur; üretim adedi yine sayılır.
+    if toplam_vardiya_dk <= 0 and (toplam_uretim > 0 or (
+            durum_v != 'kapali' and (vardiya['tarih'] or '') < datetime.now().strftime('%Y-%m-%d'))):
+        olculebilir, olculemez_neden = False, 'sure'
 
     performance = (gercek_uretim_sn / calisma_suresi_sn) if calisma_suresi_sn > 0 else 0
 
@@ -356,6 +363,7 @@ def hesapla_oee(vardiya_id):
         'quality': round(quality * 100, 1),
         'oee': round(oee * 100, 1),
         'olculebilir': olculebilir,
+        'olculemez_neden': olculemez_neden,      # '' | 'cycle' (süre tanımsız) | 'sure' (vardiya kapatılmamış)
         'ct_tanimsiz_adet': ct_tanimsiz_adet,
         'ct_tanimsiz_ref': sorted(ct_tanimsiz_ref),
     }
