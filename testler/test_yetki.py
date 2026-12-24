@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import unittest
 from ortak import *  # noqa: F403
+from forge import bildirim, sayfalar
 
 
 class Yetki(unittest.TestCase):
@@ -26,7 +27,7 @@ class Yetki(unittest.TestCase):
 
     def test_gizli_ayar_sizmaz(self):
         c = istemci()
-        A._vapid_keys()
+        bildirim._vapid_keys()
         for y in ('/api/ayarlar', '/api/andon?bolum=kaynak&lokasyon=TK2'):
             metin = c.get(y, headers=DIS).get_data(as_text=True)
             for g in ('vapid', 'yedek_anahtar', 'db_yedek'):
@@ -44,7 +45,7 @@ class Yetki(unittest.TestCase):
         for y in ('/dashboard', '/', '/tk1', '/andon', '/andon_montaj', '/andon_metal', '/andon_tk1', '/kaynak_eoq'):
             self.assertEqual(c.get(y).status_code, 200, y)
             c.get('/tk2')
-        for eski, yeni in A._ESKI_EKRANLAR.items():
+        for eski, yeni in sayfalar._ESKI_EKRANLAR.items():
             r = c.get(eski)
             self.assertEqual((r.status_code, r.headers['Location']), (302, yeni), eski)
 

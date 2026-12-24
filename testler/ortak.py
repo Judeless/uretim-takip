@@ -29,13 +29,27 @@ def _ag_kapali(self, adres):
 
 socket.socket.connect = _ag_kapali
 PILOT = os.path.join(GECICI, 'pilot.db')
-A._pilot_db_yolu = lambda: PILOT
-A._OTO_CONFIG_YOL = os.path.join(GECICI, 'oto_config.json')
+
+
+def yama(ad, deger):
+    """Bir adı onu kullanan HER modülde değiştirir (modüller birbirinden adla import eder).
+    Eski değeri döndürür. Ad hiçbir yerde yoksa hata verir: adı değişen fonksiyon testte
+    sessizce gerçek hâliyle çalışmasın."""
+    moduller = [m for n, m in list(sys.modules.items()) if n.startswith('forge.') and hasattr(m, ad)]
+    if not moduller:
+        raise AttributeError(f'{ad} forge modüllerinde yok')
+    eski = getattr(moduller[0], ad)
+    for m in moduller:
+        setattr(m, ad, deger)
+    return eski
+
+
+yama('_pilot_db_yolu', lambda: PILOT)
+yama('_OTO_CONFIG_YOL', os.path.join(GECICI, 'oto_config.json'))
 MAILLER = []
-A._teknik_uyari_mail = lambda konu, govde: MAILLER.append((konu, govde))
-A._gelistirme_kopyasi = lambda: None
-A._otonom_kapanis_sonrasi = lambda v: None
-A._excel_arsivle_arkaplan = lambda *a, **k: None
+yama('_teknik_uyari_mail', lambda konu, govde: MAILLER.append((konu, govde)))
+yama('_gelistirme_kopyasi', lambda: None)
+yama('_otonom_kapanis_sonrasi', lambda v: None)
 A.app.config['TESTING'] = True
 sys.path.insert(0, os.path.join(KOK, 'pilot'))
 import pilot_app  # noqa: E402

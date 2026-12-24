@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from ortak import *  # noqa: F403
 import db_yedek
 import is_talimati
+from forge import bildirim, sistem
 sys.path.insert(0, os.path.join(KOK, 'sunucu'))
 import izleme
 
@@ -47,18 +48,18 @@ class Yedek(unittest.TestCase):
         self.assertNotIn('forge_db_2026-11-15.zip', kal)
 
     def test_gece_isi_hata_verirse_mail(self):
-        eski = A._oto_config
-        A._oto_config = lambda: {'db_yedek': {'etkin': True, 'klasor': self.k}}
-        yol, MAILLER[:] = A._yedek_dbleri, []
+        eski = yama('_oto_config', lambda: {'db_yedek': {'etkin': True, 'klasor': self.k}})
+        yol, MAILLER[:] = sistem._yedek_dbleri, []
         try:
-            self.assertFalse(A.db_yedek_job().get('hata'))
+            self.assertFalse(sistem.db_yedek_job().get('hata'))
             self.assertEqual(MAILLER, [])
-            self.assertFalse(A._db_yedek_kacirildi())
-            A._yedek_dbleri = lambda: {'uretim.db': os.path.join(self.k, 'yok.db')}
-            self.assertTrue(A.db_yedek_job()['hata'])
+            self.assertFalse(sistem._db_yedek_kacirildi())
+            sistem._yedek_dbleri = lambda: {'uretim.db': os.path.join(self.k, 'yok.db')}
+            self.assertTrue(sistem.db_yedek_job()['hata'])
             self.assertEqual(len(MAILLER), 1)
         finally:
-            A._oto_config, A._yedek_dbleri = eski, yol
+            yama('_oto_config', eski)
+            sistem._yedek_dbleri = yol
 
 
 class Izleme(unittest.TestCase):
@@ -89,14 +90,14 @@ class Izleme(unittest.TestCase):
 
 class Bildirim(unittest.TestCase):
     def test_anahtar_bir_kez_yenilenir(self):
-        A._vapid_cache.clear()
+        bildirim._vapid_cache.clear()
         sql("DELETE FROM genel_ayarlar WHERE anahtar='push_vapid_surum'")
         for k in ('priv', 'pub'):
             sql("INSERT OR REPLACE INTO genel_ayarlar (anahtar, deger) VALUES (?, 'eski')", f'push_vapid_{k}')
-        yeni = dict(A._vapid_keys())
+        yeni = dict(bildirim._vapid_keys())
         self.assertNotEqual(yeni['pub'], 'eski')
-        A._vapid_cache.clear()                                 # sunucu yeniden başladı
-        self.assertEqual(dict(A._vapid_keys()), yeni)
+        bildirim._vapid_cache.clear()                                 # sunucu yeniden başladı
+        self.assertEqual(dict(bildirim._vapid_keys()), yeni)
 
 
 class Talimat(unittest.TestCase):
