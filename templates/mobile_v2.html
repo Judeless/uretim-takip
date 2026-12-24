@@ -1349,6 +1349,17 @@
        Bu blok workflow çıktısıyla GENİŞLETİLECEK. Anahtar = birebir Türkçe metin (ikon hariç). -->
   <script id="i18n-sozluk">
 window.__I18N_SOZLUK__ = {
+  "Hurda Sebebi": {"en": "Scrap Reason", "it": "Causa scarto"},
+  "+ Başka sebep ekle": {"en": "+ Add another reason", "it": "+ Aggiungi altra causa"},
+  "— Sebep seçin —": {"en": "— Select reason —", "it": "— Scegli causa —"},
+  "İş talimatı ve teknik resim": {"en": "Work instruction and drawing", "it": "Istruzione e disegno tecnico"},
+  "İş Talimatı": {"en": "Work Instruction", "it": "Istruzione di lavoro"},
+  "Fikstür rafı": {"en": "Fixture rack", "it": "Scaffale attrezzatura"},
+  "Talimat": {"en": "Instruction", "it": "Istruzione"},
+  "Dosyalar": {"en": "Files", "it": "File"},
+  "Teknik resim": {"en": "Technical drawing", "it": "Disegno tecnico"},
+  "Aranıyor...": {"en": "Searching...", "it": "Ricerca..."},
+  "Bu kod için teknik resim bulunamadı": {"en": "No drawing found for this code", "it": "Nessun disegno per questo codice"},
   "Operatör": {
     "en": "Operator",
     "it": "Operatore"
@@ -2974,6 +2985,9 @@ window.__I18N_SOZLUK__ = {
           <div id="d-tel-ek-bilgi" style="display:none;margin-top:6px;font-size:.74rem;color:var(--c-blue);font-weight:600"></div>
         </div>
         <div id="d-cycle-lbl" class="cycle-badge" style="display:none">⏱ —</div>
+        <!-- İŞ TALİMATI (2026-12-24): uyarı kendiliğinden çıkar, düğme resim/dosyaları açar -->
+        <div id="d-tal-uyari" style="display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--danger-soft);border:1px solid var(--danger);color:var(--danger);font-weight:700;font-size:.88rem;white-space:pre-line"></div>
+        <button type="button" id="d-tal-btn" class="section-add-btn" style="display:none;margin-top:10px;width:100%;min-height:44px" onclick="talimatAc()">📄 İş talimatı ve teknik resim</button>
 
         <!-- PRES ABKANT — BÜKÜM OPERASYON SAYISI (2026-07-29)
              Bükümde bir parçaya SIRAYLA tüm büküm operasyonları uygulanır, sonra
@@ -3063,7 +3077,7 @@ window.__I18N_SOZLUK__ = {
           </div>
           <div id="d-nok-kutu">
             <label id="d-nok-lbl">HURDA</label>
-            <input type="number" id="d-nok" placeholder="0" min="0" inputmode="numeric" pattern="[0-9]*">
+            <input type="number" id="d-nok" placeholder="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="hurdaDegisti()">
           </div>
           <!-- Sensor ipucu: grid-column:1/-1 ile TAM SATIR kaplar, bu yuzden uc alanin
                ARDINDAN gelmeli. Eskiden ADET ile TAMIR'in ARASINDAYDI: gorunur oldugunda
@@ -3071,6 +3085,12 @@ window.__I18N_SOZLUK__ = {
           <div id="d-sayac-ipucu" style="display:none;grid-column:1/-1;margin-top:2px;font-size:.74rem;color:var(--success);font-weight:600">
             📡 Bu adet sensörden otomatik geliyor (canlı). Değiştirirsen sabitlenir, sayaç durur.
           </div>
+        </div>
+        <!-- HURDA SEBEBİ (2026-12-24): hurda > 0 olunca çıkar; bir kayıtta birden çok sebep olabilir -->
+        <div id="d-hurda-wrap" style="display:none;margin-top:12px">
+          <label>Hurda Sebebi</label>
+          <div id="d-hurda-satirlar"></div>
+          <button type="button" id="d-hurda-ekle" class="section-add-btn" style="min-height:44px" onclick="hurdaSatirEkle()">+ Başka sebep ekle</button>
         </div>
 
         <div id="d-launch-kutu" style="margin-top:12px">
@@ -3223,6 +3243,16 @@ window.__I18N_SOZLUK__ = {
     </div>
 
   </div> <!-- /content -->
+
+  <!-- MODAL: İŞ TALİMATI (2026-12-24) -->
+  <div id="modal-talimat" class="modal-overlay">
+    <div class="modal-box" style="max-height:88vh;overflow-y:auto">
+      <div class="card-title">📄 İş Talimatı</div>
+      <div id="tal-kod" style="font-weight:800;font-family:var(--font-mono);margin-bottom:10px"></div>
+      <div id="tal-govde"></div>
+      <button class="btn btn-geri" style="width:100%;margin-top:14px" onclick="talimatKapat()">Kapat</button>
+    </div>
+  </div>
 
   <!-- MODAL: FİKSTÜR -->
   <div id="modal-fikstur" class="modal-overlay">
@@ -3686,23 +3716,36 @@ window.__I18N_SOZLUK__ = {
         var izin = Notification.permission;
         if (izin === 'default') izin = await Notification.requestPermission();
         if (izin !== 'granted') return;
+        var r = await fetch('/api/push/vapid');
+        if (!r.ok) return;
+        var d = await r.json();
         var sub = await reg.pushManager.getSubscription();
+        // Sunucunun anahtarı değiştiyse eski abonelik çalışmaz → kendiliğinden yenile (2026-12-24)
+        if (sub && localStorage.getItem('push_anahtar') !== d.public_key) {
+          await sub.unsubscribe();
+          sub = null;
+        }
         if (!sub) {
-          var r = await fetch('/api/push/vapid');
-          if (!r.ok) return;
-          var d = await r.json();
           sub = await reg.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey: _b64ToUint8(d.public_key)
           });
         }
         // fetch wrapper X-Operator/PIN header'larını otomatik ekler → sunucu sahibini bilir
-        await fetch('/api/push/abone', {
+        var kayit = await fetch('/api/push/abone', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ subscription: sub })
         });
-      } catch (e) { console.warn('Push kurulamadı:', e); }
+        if (kayit.ok) localStorage.setItem('push_anahtar', d.public_key);
+      } catch (e) {
+        console.warn('Push kurulamadı:', e);
+        // Bazı telefonlar aboneliğe yalnız dokunuş sırasında izin verir → ilk dokunuşta bir kez daha
+        if (!window._pushTekrar) {
+          window._pushTekrar = true;
+          document.addEventListener('click', function () { pushKur(); }, { once: true });
+        }
+      }
     }
     // Sayfa açılışında (giriş zaten yapılmışsa) sessizce abone ol/yenile
     setTimeout(function () { try { pushKur(); } catch (e) {} }, 2500);
@@ -4298,6 +4341,8 @@ window.__I18N_SOZLUK__ = {
       document.getElementById('d-nok').value = '';
       document.getElementById('d-hedef').value = '';
       document.getElementById('d-baslik').textContent = '📦 Yeni Üretim Kaydı';
+      hurdaKur([]);
+      talimatYokla('');
       document.getElementById('d-acl').style.display = 'none';
       var launchEl = document.getElementById('d-launch');
       if (launchEl) launchEl.value = '';
@@ -4525,6 +4570,7 @@ window.__I18N_SOZLUK__ = {
     // Koda bağlı tüm otomatikler tek yerden tetiklenir.
     function refKodDegisti() {
       telEkOnizleme();            // tel: kodun nasıl kaydedileceğini göster
+      talimatYokla(document.getElementById('d-ref').value);   // uyarı + talimat düğmesi
       plastikKodMakineUyari();    // plastik: kod ↔ makine uyumu
       // NOT: test cihazı artık KODA değil HAT/MAKİNEYE bağlı (TEST_CIHAZ_ESLEME) —
       // tetikleme plastikMakineSec / testCihazlariYukle üzerinden yapılır.
@@ -6151,6 +6197,16 @@ window.__I18N_SOZLUK__ = {
       var tamirel = document.getElementById('d-tamir');
       if (tamirel) tamirel.value = tamir || 0;
       document.getElementById('d-nok').value = nok;
+      hurdaKur([]);
+      if (nok > 0) {
+        window._hurdaBekle = true;       // liste gelmeden kaydedilirse eldeki sebepler SİLİNMESİN
+        fetch('/api/uretim/' + id + '/hurda').then(function (r) { return r.json(); }).then(function (d) {
+          if (document.getElementById('d-uid').value !== String(id)) return;
+          window._hurdaBekle = false;
+          hurdaKur(d.hurda_sebepleri || []);
+        }).catch(function () { });
+      }
+      talimatYokla(ref);
       document.getElementById('d-hedef').value = hedef;
       var lbl = document.getElementById('d-cycle-lbl');
       if (ct > 0) { lbl.textContent = '⏱ ' + Math.round(ct) + ' sn/parça'; lbl.style.display = 'inline-flex'; }
@@ -6212,6 +6268,152 @@ window.__I18N_SOZLUK__ = {
       gitEkran('D');
     }
 
+    // ── HURDA SEBEBİ (2026-12-24) ──
+    // _hurdaListe: bölümün sebepleri. null = liste alınamadı → sebep sorulmaz, kayıt engellenmez.
+    var _hurdaListe = null, _hurdaBolum = '';
+    function hurdaEsc(t) {
+      return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function hurdaNok() { return parseInt(document.getElementById('d-nok').value || 0) || 0; }
+    function hurdaSatirlari() {
+      return Array.prototype.map.call(document.querySelectorAll('#d-hurda-satirlar .hurda-satir'), function (el) {
+        return { sebep: el.querySelector('select').value, adet: parseInt(el.querySelector('input').value || 0) || 0 };
+      });
+    }
+    function hurdaKur(liste) {
+      window._hurdaBekle = false;
+      document.getElementById('d-hurda-satirlar').innerHTML = '';
+      window._hurdaIlk = liste;
+      hurdaDegisti();
+    }
+    function hurdaDegisti() {
+      var wrap = document.getElementById('d-hurda-wrap');
+      var nok = hurdaNok();
+      if (nok <= 0 || faaliyetBolumu()) { wrap.style.display = 'none'; return; }
+      if (_hurdaBolum !== secilenBolum) {
+        _hurdaBolum = secilenBolum; _hurdaListe = null;
+        fetch('/api/hurda_sebepleri?bolum=' + encodeURIComponent(secilenBolum))
+          .then(function (r) { return r.json(); })
+          .then(function (d) { _hurdaListe = d.sebepler || []; hurdaDegisti(); })
+          .catch(function () { _hurdaBolum = ''; });
+        return;
+      }
+      if (!_hurdaListe || !_hurdaListe.length) return;
+      wrap.style.display = 'block';
+      var kutu = document.getElementById('d-hurda-satirlar');
+      if (!kutu.children.length) {
+        var ilk = (window._hurdaIlk && window._hurdaIlk.length) ? window._hurdaIlk : [{ sebep: '', adet: nok }];
+        ilk.forEach(function (x) { hurdaSatirEkle(x); });
+      } else if (kutu.children.length === 1) {
+        kutu.querySelector('input').value = nok;       // tek sebep → adedi hurdayla birlikte yürür
+      }
+    }
+    function hurdaSatirEkle(x) {
+      var kutu = document.getElementById('d-hurda-satirlar');
+      if (!x) {
+        var dagitilan = hurdaSatirlari().reduce(function (t, s) { return t + s.adet; }, 0);
+        x = { sebep: '', adet: Math.max(0, hurdaNok() - dagitilan) };
+      }
+      var liste = (_hurdaListe || []).slice();
+      if (x.sebep && liste.indexOf(x.sebep) === -1) liste.push(x.sebep);   // sonradan gizlenmiş sebep kaybolmasın
+      var el = document.createElement('div');
+      el.className = 'hurda-satir';
+      el.style.cssText = 'display:flex;gap:8px;margin-bottom:8px;align-items:center';
+      el.innerHTML = '<select style="flex:1;min-width:0"><option value="">— Sebep seçin —</option>' + liste.map(function (s) {
+        return '<option value="' + hurdaEsc(s) + '"' + (s === x.sebep ? ' selected' : '') + '>' + hurdaEsc(s) + '</option>';
+      }).join('') + '</select><input type="number" min="0" inputmode="numeric" style="width:78px;flex:0 0 78px" aria-label="Adet">' +
+        '<button type="button" class="ki-btn ki-btn-del" aria-label="Sil" style="flex:0 0 auto">✕</button>';
+      el.querySelector('input').value = x.adet;
+      el.querySelector('button').onclick = function () {
+        el.remove();
+        if (!kutu.children.length) { window._hurdaIlk = []; hurdaDegisti(); }
+      };
+      kutu.appendChild(el);
+    }
+    // liste | null (sorulmadı → sunucudaki sebepler korunur) | false (toplam fazla, uyarı verildi)
+    function hurdaTopla() {
+      var nok = hurdaNok();
+      if (faaliyetBolumu() || window._hurdaBekle) return null;
+      if (nok <= 0) return [];
+      if (document.getElementById('d-hurda-wrap').style.display === 'none') return null;
+      // Sebep ZORUNLU DEĞİL: zorlamak operatörü hurdayı hiç girmemeye iter. Seçilmeyen
+      // kısım Hurda Analizi'nde 'Sebep girilmemiş' görünür.
+      var l = hurdaSatirlari().filter(function (x) { return x.adet > 0 && x.sebep; });
+      var top = l.reduce(function (t, x) { return t + x.adet; }, 0);
+      if (top > nok) { toast('Sebeplerin toplamı ' + top + ', hurda ' + nok + ' — daha fazla olamaz', 'error'); return false; }
+      return l;
+    }
+
+    // ── İŞ TALİMATI (2026-12-24) ──
+    var _talRef = '', _talZaman = null;
+    function talimatYokla(kod) {
+      clearTimeout(_talZaman);
+      var u = document.getElementById('d-tal-uyari'), b = document.getElementById('d-tal-btn');
+      _talRef = String(kod || '').trim();
+      u.style.display = 'none';
+      b.style.display = (_talRef.length >= 5 && !faaliyetBolumu()) ? 'block' : 'none';
+      if (b.style.display === 'none') return;
+      var istenen = _talRef;
+      _talZaman = setTimeout(function () {
+        fetch('/api/is_talimati?ref=' + encodeURIComponent(istenen))
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (!d || istenen !== _talRef || !d.uyari) return;
+            u.textContent = '⚠️ ' + d.uyari;
+            u.style.display = 'block';
+          }).catch(function () { });
+      }, 500);
+    }
+    // Resim/PDF düz bağlantıyla açılamaz (PIN başlıkta gider) → indirip tarayıcıda göster.
+    // Sekme dokunuş anında açılır; sonradan açılan sekmeyi telefon engelliyor.
+    function talimatDosyaAc(url) {
+      var w = window.open('', '_blank');
+      fetch(url).then(function (r) {
+        if (!r.ok) return r.json().then(function (j) { throw new Error(j.hata || 'Açılamadı'); });
+        return r.blob();
+      }).then(function (bl) {
+        var o = URL.createObjectURL(bl);
+        if (w) w.location = o; else window.location = o;
+        setTimeout(function () { URL.revokeObjectURL(o); }, 120000);
+      }).catch(function (e) { if (w) w.close(); toast(e.message || 'Açılamadı', 'error'); });
+    }
+    function talimatKapat() { document.getElementById('modal-talimat').classList.remove('open'); }
+    function talimatAc() {
+      var ref = _talRef, g = document.getElementById('tal-govde');
+      if (!ref) return;
+      document.getElementById('tal-kod').textContent = ref;
+      g.innerHTML = '<div style="color:var(--muted)">Yükleniyor...</div>';
+      document.getElementById('modal-talimat').classList.add('open');
+      var baslik = function (t) { return '<div style="font-weight:800;font-size:.8rem;color:var(--muted);margin:14px 0 6px">' + t + '</div>'; };
+      var dugme = function (url, ad) {
+        return '<button type="button" class="section-add-btn" style="display:block;width:100%;min-height:44px;margin-bottom:8px;text-align:left;overflow:hidden;text-overflow:ellipsis" data-url="' + hurdaEsc(url) + '">' + hurdaEsc(ad) + '</button>';
+      };
+      var bagla = function (el) {
+        el.querySelectorAll('button[data-url]').forEach(function (b) { b.onclick = function () { talimatDosyaAc(b.dataset.url); }; });
+      };
+      fetch('/api/is_talimati?ref=' + encodeURIComponent(ref)).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.hata || 'Yüklenemedi'); return j; });
+      }).then(function (d) {
+        if (ref !== _talRef) return;
+        var h = '';
+        if (d.uyari) h += '<div style="padding:10px 12px;border-radius:12px;background:var(--danger-soft);border:1px solid var(--danger);color:var(--danger);font-weight:700;white-space:pre-line">⚠️ ' + hurdaEsc(d.uyari) + '</div>';
+        if (d.fikstur.length) h += baslik('Fikstür rafı') + d.fikstur.map(function (f) { return '<div style="font-weight:800">' + hurdaEsc(f.raf) + (f.not ? ' <span style="font-weight:500;color:var(--muted)">' + hurdaEsc(f.not) + '</span>' : '') + '</div>'; }).join('');
+        if (d.metin) h += baslik('Talimat') + '<div style="white-space:pre-line;font-size:.9rem">' + hurdaEsc(d.metin) + '</div>';
+        if (d.dosyalar.length) h += baslik('Dosyalar') + d.dosyalar.map(function (f) { return dugme('/api/is_talimati/dosya/' + f.id, f.ad); }).join('');
+        h += baslik('Teknik resim') + '<div id="tal-resim"><span style="color:var(--muted)">Aranıyor...</span></div>';
+        g.innerHTML = h;
+        bagla(g);
+        return fetch('/api/is_talimati/resimler?ref=' + encodeURIComponent(ref)).then(function (r) { return r.json(); }).then(function (x) {
+          var k = document.getElementById('tal-resim');
+          if (!k || ref !== _talRef) return;
+          k.innerHTML = (x.resimler || []).length ? x.resimler.map(function (z) {
+            return dugme('/api/is_talimati/resim/' + z.id + '?ref=' + encodeURIComponent(ref), z.ad + (z.tarih ? ' · ' + z.tarih : ''));
+          }).join('') : '<span style="color:var(--muted)">' + hurdaEsc(x.hata || 'Bu kod için teknik resim bulunamadı') + '</span>';
+          bagla(k);
+        });
+      }).catch(function (e) { g.innerHTML = '<div style="color:var(--danger)">' + hurdaEsc(e.message || 'Yüklenemedi') + '</div>'; });
+    }
+
     function uretimKaydet() {
       var ref = document.getElementById('d-ref').value.trim();
       if (!ref) { toast('Referans kodu giriniz', 'error'); return; }
@@ -6228,6 +6430,8 @@ window.__I18N_SOZLUK__ = {
       if (kayitHatliBolum() && !(istEl && parseInt(istEl.value || 0) > 0)) {
         toast((secilenBolum === 'tel' ? 'Proses adımı' : 'Hat') + ' seçiniz', 'error'); return;
       }
+      var hurdaListe = hurdaTopla();
+      if (hurdaListe === false) return;
       var launchEl = document.getElementById('d-launch');
       var acEl = document.getElementById('d-aciklama');
       var okDeger = document.getElementById('d-ok').value;
@@ -6247,6 +6451,7 @@ window.__I18N_SOZLUK__ = {
         // Montaj adet sayısı (paket çarpanı) — kapsam dışında sunucu da 1'e sabitler
         paket_adedi: paketDeger()
       };
+      if (hurdaListe) payload.hurda_sebepleri = hurdaListe;
       // Auto sayaç kaydında operatör OK alanını değiştirdiyse sayacı dondur (manuel düzeltme)
       if (window._dOkAcilis != null && String(okDeger) !== window._dOkAcilis) {
         payload.ok_elle_degisti = 1;

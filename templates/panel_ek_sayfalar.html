@@ -1,0 +1,140 @@
+{# 2026-12-24: Hurda Analizi · Kayıt Geçmişi · İş Talimatı · Sistem Durumu.
+   Kodu templates/panel_ek.js; ikisi de dashboard_v2.html'e include edilir. #}
+{% set _dugme = 'padding:9px 18px;min-height:40px;border:0;background:var(--grad-violet);color:#fff;border-radius:10px;font-weight:700;font-size:.85rem;cursor:pointer;font-family:var(--font-main)' %}
+<section class="page" id="page-hurda-analizi">
+    <div style="margin-bottom:18px">
+        <h2 style="font-size:1.1rem;font-weight:800;margin:0">♻️ Hurda Analizi</h2>
+        <p style="font-size:.78rem;color:var(--muted);margin-top:4px">Seçilen dönemde hurda adedi, oranı ve sebepleri. Operatör hurda girince sebebini de seçer.</p>
+    </div>
+    <div class="ky-filtre">
+        <div class="f-group"><label>Başlangıç</label><input type="date" id="ha-bas" onchange="haYukle()"></div>
+        <div class="f-group"><label>Bitiş</label><input type="date" id="ha-bit" onchange="haYukle()"></div>
+        <div class="f-group"><label>Bölüm</label><select id="ha-bolum" style="min-width:150px" onchange="haYukle()"></select></div>
+        <div id="ha-durum" style="font-size:.7rem;color:var(--muted);margin-left:auto;align-self:center"></div>
+    </div>
+    <div class="kpi-grid">
+        <div class="kpi-card k-hedef"><div class="kpi-label">♻️ Hurda</div><div class="kpi-value" id="ha-k-hurda" style="font-size:1.7rem">—</div><div class="kpi-sub" id="ha-k-hurda-sub">&nbsp;</div></div>
+        <div class="kpi-card k-durus"><div class="kpi-label">📉 Hurda Oranı</div><div class="kpi-value" id="ha-k-oran" style="font-size:1.7rem">—</div><div class="kpi-sub" id="ha-k-oran-sub">&nbsp;</div></div>
+        <div class="kpi-card k-ok"><div class="kpi-label">🏷️ Sebebi Belli</div><div class="kpi-value" id="ha-k-sebepli" style="font-size:1.7rem">—</div><div class="kpi-sub" id="ha-k-sebepli-sub">&nbsp;</div></div>
+        <div class="kpi-card k-oee"><div class="kpi-label">🚫 Hurda Girmeyen Bölüm</div><div class="kpi-value" id="ha-k-girmeyen" style="font-size:1.7rem">—</div><div class="kpi-sub" id="ha-k-girmeyen-sub">&nbsp;</div></div>
+    </div>
+    <div class="panel-card">
+        <div class="panel-header"><h3>🏆 Hurda Sebepleri (Pareto)</h3></div>
+        <div class="table-wrap"><table class="admin-table">
+            <thead><tr><th>Sebep</th><th style="width:80px">Adet</th><th style="width:80px">Kayıt</th><th style="width:220px">Pay</th><th style="width:90px">Kümülatif</th><th>En çok görülen referanslar</th></tr></thead>
+            <tbody id="ha-pareto"></tbody>
+        </table></div>
+    </div>
+    <div class="detay-kolonlar">
+        <div>
+            <div class="panel-card"><div class="panel-header"><h3>📦 Referans</h3></div><div style="padding:14px 20px" id="ha-referanslar"></div></div>
+            <div class="panel-card"><div class="panel-header"><h3>📆 Günlük seyir</h3></div><div style="padding:14px 20px" id="ha-gunler"></div></div>
+        </div>
+        <div>
+            <div class="panel-card"><div class="panel-header"><h3>🏭 Hat / Makine</h3></div><div style="padding:14px 20px" id="ha-hatlar"></div></div>
+            <div class="panel-card"><div class="panel-header"><h3>🧱 Bölüm</h3></div><div style="padding:14px 20px" id="ha-bolumler"></div></div>
+        </div>
+    </div>
+    <div class="panel-card">
+        <div class="panel-header"><h3>🏷️ Sebep Listesi</h3><span class="adet-info" id="ha-liste-bilgi"></span></div>
+        <div style="padding:14px 20px">
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+                <select id="ha-ls-bolum" class="rt-row-select" style="min-width:150px;min-height:40px" onchange="haListeYukle()"></select>
+                <input type="text" id="ha-yeni" class="rt-row-select" maxlength="80" placeholder="Yeni hurda sebebi" style="flex:1;min-width:180px;min-height:40px" onkeydown="if(event.key==='Enter')haEkle()">
+                <button onclick="haEkle()" style="{{ _dugme }}">Ekle</button>
+            </div>
+            <div id="ha-liste" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+        </div>
+    </div>
+</section>
+
+<section class="page" id="page-kayit-gecmisi">
+    <div style="margin-bottom:18px">
+        <h2 style="font-size:1.1rem;font-weight:800;margin:0">🕘 Kayıt Geçmişi</h2>
+        <p style="font-size:.78rem;color:var(--muted);margin-top:4px">Vardiya, üretim ve duruş kayıtlarını kim, ne zaman değiştirdi ya da sildi. Sayaçtan gelen adet artışı burada görünmez.</p>
+    </div>
+    <div class="ky-filtre">
+        <div class="f-group"><label>Başlangıç</label><input type="date" id="kg-bas" onchange="kgYukle(1)"></div>
+        <div class="f-group"><label>Bitiş</label><input type="date" id="kg-bit" onchange="kgYukle(1)"></div>
+        <div class="f-group"><label>Bölüm</label><select id="kg-bolum" style="min-width:140px" onchange="kgYukle(1)"></select></div>
+        <div class="f-group"><label>İşlem</label>
+            <select id="kg-islem" style="min-width:170px" onchange="kgYukle(1)">
+                <option value="onemli">Değiştirme ve silme</option>
+                <option value="sil">Yalnız silinenler</option>
+                <option value="hepsi">Hepsi (ekleme dahil)</option>
+            </select></div>
+        <div class="f-group"><label>Ara</label><input type="text" id="kg-q" class="ky-ref-input" placeholder="Kişi, referans, hat" oninput="kgAra()"></div>
+        <div id="kg-durum" style="font-size:.7rem;color:var(--muted);margin-left:auto;align-self:center"></div>
+    </div>
+    <div class="panel-card">
+        <div class="table-wrap"><table class="admin-table">
+            <thead><tr><th style="width:130px">Zaman</th><th style="width:150px">Kim</th><th style="width:110px">İşlem</th><th>Kayıt</th><th>Değişen</th><th style="width:110px"></th></tr></thead>
+            <tbody id="kg-liste"></tbody>
+        </table></div>
+        <div style="display:flex;gap:10px;justify-content:center;padding:14px">
+            <button class="btn btn-ghost" id="kg-onceki" onclick="kgYukle(_kg.sayfa - 1)">‹ Önceki</button>
+            <button class="btn btn-ghost" id="kg-sonraki" onclick="kgYukle(_kg.sayfa + 1)">Sonraki ›</button>
+        </div>
+    </div>
+</section>
+
+<section class="page" id="page-is-talimati">
+    <div style="margin-bottom:18px">
+        <h2 style="font-size:1.1rem;font-weight:800;margin:0">📄 İş Talimatı</h2>
+        <p style="font-size:.78rem;color:var(--muted);margin-top:4px">Operatör referansı seçince uyarıyı görür, düğmeyle talimat, fikstür rafı ve teknik resmi açar. Raf ve teknik resim kendiliğinden gelir.</p>
+    </div>
+    <div class="detay-kolonlar">
+        <div class="panel-card">
+            <div class="panel-header"><h3>📚 Talimatı Olan Referanslar</h3><span class="adet-info" id="it-sayi"></span></div>
+            <div style="padding:14px 20px 0"><input type="text" id="it-ara" class="rt-row-select" placeholder="Referans ara" style="width:100%;min-height:40px" oninput="itAra()"></div>
+            <div class="table-wrap"><table class="admin-table">
+                <thead><tr><th>Referans</th><th>Uyarı</th><th style="width:70px">Dosya</th><th style="width:150px">Güncelleme</th></tr></thead>
+                <tbody id="it-liste"></tbody>
+            </table></div>
+        </div>
+        <div class="panel-card">
+            <div class="panel-header"><h3>✏️ Talimat</h3></div>
+            <div style="padding:14px 20px;display:flex;flex-direction:column;gap:12px">
+                <div class="f-group"><label style="font-size:.75rem;color:var(--muted)">Referans</label>
+                    <input type="text" id="it-ref" class="rt-row-select" placeholder="Örn: 94.LTK.499" style="width:100%;min-height:40px" onchange="itAc(this.value)"></div>
+                <div class="f-group"><label style="font-size:.75rem;color:var(--muted)">Uyarı (operatör ekranında kırmızı kutuda çıkar)</label>
+                    <textarea id="it-uyari" class="rt-row-select" maxlength="300" rows="2" style="width:100%"></textarea></div>
+                <div class="f-group"><label style="font-size:.75rem;color:var(--muted)">Talimat</label>
+                    <textarea id="it-metin" class="rt-row-select" maxlength="4000" rows="7" style="width:100%"></textarea></div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                    <button onclick="itKaydet()" style="{{ _dugme }}">Kaydet</button>
+                    <button class="btn btn-ghost" onclick="document.getElementById('it-dosya').click()">📎 PDF / resim ekle</button>
+                    <input type="file" id="it-dosya" accept="application/pdf,image/jpeg,image/png,image/webp" style="display:none" onchange="itYukle(this)">
+                </div>
+                <div id="it-dosyalar"></div>
+                <div id="it-bilgi" style="font-size:.75rem;color:var(--muted)"></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="page" id="page-sistem">
+    <div style="margin-bottom:18px">
+        <h2 style="font-size:1.1rem;font-weight:800;margin:0">🖥️ Sistem Durumu</h2>
+        <p style="font-size:.78rem;color:var(--muted);margin-top:4px">Gece veritabanı yedeği ve sunucu izleme. Sorun çıkınca teknik uyarı maili gider.</p>
+    </div>
+    <div class="detay-kolonlar">
+        <div class="panel-card">
+            <div class="panel-header"><h3>💾 Veritabanı Yedeği</h3><span class="adet-info" id="sd-yedek-ozet"></span></div>
+            <div style="padding:14px 20px;display:flex;flex-direction:column;gap:12px">
+                <div id="sd-yedek"></div>
+                <div class="f-group"><label style="font-size:.75rem;color:var(--muted)">İkinci yedek klasörü (başka disk ya da ağ klasörü)</label>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap">
+                        <input type="text" id="sd-ikinci" class="rt-row-select" maxlength="250" style="flex:1;min-width:200px;min-height:40px">
+                        <button class="btn btn-ghost" onclick="sdIkinciKaydet()">Kaydet</button>
+                    </div></div>
+                <div><button id="sd-al" onclick="sdYedekAl()" style="{{ _dugme }}">Şimdi yedekle</button></div>
+                <div id="sd-yedek-liste" style="font-size:.8rem;color:var(--muted)"></div>
+            </div>
+        </div>
+        <div class="panel-card">
+            <div class="panel-header"><h3>📡 Sunucu İzleme</h3><span class="adet-info" id="sd-izleme-ozet"></span></div>
+            <div style="padding:14px 20px" id="sd-izleme"></div>
+        </div>
+    </div>
+</section>

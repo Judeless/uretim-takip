@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import traceback # For debugging
 
 from database import get_db as db_connect, init_db
@@ -17,6 +18,11 @@ from export_excel import export_arsiv
 # KURULUM PROFİLİ (2026-10-02): aynı kodun başka firmaya markalı kurulumu.
 # data/kurulum.json YOKSA (Cofle) her şey bugünkü gibi — bkz. kurulum.py
 import kurulum as KUR
+# 2026-12-24: kayıt geçmişi · hurda sebebi · iş talimatı · gece yedeği (en altta bağlanır)
+import db_yedek
+import hurda as HURDA
+import is_talimati
+import kayit_gecmisi
 # Tel proses mantığı — TK1_ROBOT_NOLARI (aşağıda) TEL_HATLARI'ndan türediği için
 # import DOSYA BAŞINDA olmak zorunda. Ayrıntılı açıklama tanımın yanında.
 from tel_proses import (TEL_ADIMLARI, TEL_ADIM_SIRA, TEL_HATLARI,      # noqa: F401
@@ -257,6 +263,9 @@ PANEL_SAYFALAR = [
     # 2026-11-16: Eksik Analizi (satış listesi → satın alma / üretim eksikleri). Plan/kod
     # sorgu izni olan zaten görür (_EKSIK_IZIN); başkasına yönetici tek tek verir.
     'eksik-analizi',
+    # 2026-12-24: hurda analizi (sebep listesi de burada), kayıt geçmişi (kim neyi değiştirdi),
+    # iş talimatı (operatör ekranındaki uyarı/dosya). Yeni → yönetici tek tek verir.
+    'hurda-analizi', 'kayit-gecmisi', 'is-talimati',
 ]
 
 # KURULUM PROFİLİ: kapalı modülün sayfası izin listesine (kullanıcı yönetimi
@@ -2104,9 +2113,19 @@ def _otomatik_mola_uygula(conn, vardiya):
 # tüm cihazlarına bildirim gider. Anahtarlar ilk kullanımda üretilip
 # genel_ayarlar'da saklanır. pywebpush yoksa özellik sessizce devre dışı.
 _vapid_cache = {}
+_VAPID_KILIT = threading.Lock()
+# ANAHTAR SÜRÜMÜ: artırılırsa anahtar bir kez yeniden üretilir ve eski abonelikler silinir.
+# '2' (2026-12-24): özel anahtar 23.12'ye kadar /api/ayarlar'dan oturumsuz okunabiliyordu.
+# Telefonlar operatör sayfasını ilk açışta yeni anahtarla kendiliğinden abone olur.
+_VAPID_SURUM = '2'
 
 def _vapid_keys():
     """VAPID anahtar çifti (yoksa üret, genel_ayarlar'a yaz). {'priv','pub'} | None."""
+    with _VAPID_KILIT:              # iki istek aynı anda iki ayrı anahtar üretmesin
+        return _vapid_keys_ic()
+
+
+def _vapid_keys_ic():
     if _vapid_cache:
         return _vapid_cache
     try:
@@ -2117,7 +2136,9 @@ def _vapid_keys():
         try:
             r_priv = conn.execute("SELECT deger FROM genel_ayarlar WHERE anahtar='push_vapid_priv'").fetchone()
             r_pub  = conn.execute("SELECT deger FROM genel_ayarlar WHERE anahtar='push_vapid_pub'").fetchone()
-            if r_priv and r_pub:
+            r_sur  = conn.execute("SELECT deger FROM genel_ayarlar WHERE anahtar='push_vapid_surum'").fetchone()
+            guncel = bool(r_sur and r_sur['deger'] == _VAPID_SURUM)
+            if r_priv and r_pub and guncel:
                 try:
                     Vapid.from_string(r_priv['deger'])   # format dogrulamasi (self-heal)
                     _vapid_cache.update(priv=r_priv['deger'], pub=r_pub['deger'])
@@ -2135,6 +2156,9 @@ def _vapid_keys():
             pub_b64 = base64.urlsafe_b64encode(pub_raw).rstrip(b'=').decode()
             conn.execute("INSERT OR REPLACE INTO genel_ayarlar (anahtar, deger) VALUES ('push_vapid_priv', ?)", (priv_b64,))
             conn.execute("INSERT OR REPLACE INTO genel_ayarlar (anahtar, deger) VALUES ('push_vapid_pub', ?)", (pub_b64,))
+            conn.execute("INSERT OR REPLACE INTO genel_ayarlar (anahtar, deger) VALUES ('push_vapid_surum', ?)", (_VAPID_SURUM,))
+            silinen = conn.execute('DELETE FROM push_abonelikler').rowcount   # eski anahtara bağlılar, artık çalışmaz
+            print(f'[PUSH] VAPID anahtarı yenilendi; {silinen} eski abonelik silindi (telefonlar açılışta yeniden abone olur)')
             conn.commit()
             _vapid_cache.update(priv=priv_b64, pub=pub_b64)
             return _vapid_cache
@@ -2267,6 +2291,26 @@ def _vardiya_efektif_dk(vardiya):
 # SAYFA ROUTES
 # ─────────────────────────────────────────────────────────────
 
+# ── ESKİ EKRANLAR KALDIRILDI (kullanıcı 2026-12-24) ─────────────────────────
+# Eski tasarım/önizleme adresleri güncel ekrana yönlenir: TV'de ya da telefonda kayıtlı
+# kalmış eski kısayol 'bulunamadı' yerine doğru ekranı açar.
+_ESKI_EKRANLAR = {
+    '/mobile_v2': '/', '/mobile_legacy': '/', '/onizleme': '/',
+    '/dashboard_legacy': '/dashboard', '/dashboard_eski': '/dashboard', '/dashboard_v3': '/dashboard',
+    '/dashboard/onizleme': '/dashboard', '/dashboard/tezgah': '/dashboard',
+    '/andon_legacy': '/andon', '/andon_v2': '/andon', '/andon_v4': '/andon', '/andon_v5': '/andon',
+    '/andon_montaj_legacy': '/andon_montaj', '/andon_metal_legacy': '/andon_metal',
+}
+
+
+def _eski_ekran():
+    return redirect(_ESKI_EKRANLAR[request.path])
+
+
+for _eski in _ESKI_EKRANLAR:
+    app.add_url_rule(_eski, 'eski_ekran' + _eski.replace('/', '_'), _eski_ekran)
+
+
 # ── CİHAZ TESİS SABİTLEME (kullanıcı 2026-08-18) ────────────────────────────
 # Sorun: TK1 operatörü tarayıcıda /tk1'i açıp "ana ekrana/masaüstüne ekle" dediğinde
 # kısayol sadece "coflemanage.online" olarak kaydediliyor (yol düşüyor) → uygulama
@@ -2318,12 +2362,6 @@ def operator_tk2_sayfasi():
         make_response(render_template('mobile_v2.html', lokasyon='TK2')), None)
 
 
-@app.route('/mobile_v2')
-def operator_v2_preview():
-    """Operatör v2 önizlemesi (canlı ile aynı şablon — direkt link için saklanıyor)."""
-    return render_template('mobile_v2.html', lokasyon='TK2')
-
-
 @app.route('/tk1')
 def operator_tk1_sayfasi():
     """TK1 (yan tesis) operatör mobil veri giriş sayfası. Lokasyon URL'den SABİT (TK1);
@@ -2334,21 +2372,6 @@ def operator_tk1_sayfasi():
     """
     return _lokasyon_cerezi_yaz(
         make_response(render_template('mobile_v2.html', lokasyon='TK1')), 'TK1')
-
-
-@app.route('/onizleme')
-def operator_onizleme_sayfasi():
-    """UI v3 "ENDÜSTRİYEL" ÖNİZLEMESİ (2026-07-29, design_handoff_ui_v3) —
-    operatör ekranı adayı; canlı / ve /tk1'e DOKUNMAZ. OK/OEE sayaç halkası +
-    ink/amber/kırmızı-sınır CTA reçetesi. Beğenilirse mobile_onizleme.html
-    içeriği mobile_v2.html'e taşınır."""
-    return render_template('mobile_onizleme.html', lokasyon='TK2')
-
-
-@app.route('/mobile_legacy')
-def operator_legacy_sayfasi():
-    """Eski operatör tasarımı (geri dönüş için saklanıyor)."""
-    return render_template('mobile.html')
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -2715,69 +2738,6 @@ def dashboard_sayfasi():
         erisim_log_gorur=erisim_log_gorur(ku),
         # Varlık noktası: sahibi tıklar; ilk boyamada titreme olmasın diye durum da gelir
         varlik_sahibi=varlik_sahibi_mi(ku), varlik_aktif=_varlik_aktif(get_db()))
-
-
-@app.route('/dashboard/onizleme')
-def dashboard_onizleme_sayfasi():
-    """UI v3 "ENDÜSTRİYEL" ÖNİZLEMESİ (2026-07-29, design_handoff_ui_v3) —
-    canlı /dashboard'a DOKUNMAZ. Nötr gri + indigo + ink chrome; düz yüzeyler,
-    gölgesiz, mono rakam. Beğenilirse dashboard_onizleme.html içeriği
-    dashboard_v2.html'e taşınır. Auth/panel_ku canlı rotayla birebir aynı."""
-    ku = panel_kullanici()
-    if not ku:
-        return render_template('panel_giris.html')
-    return render_template('dashboard_onizleme.html', panel_ku=json.dumps({
-        'kullanici_adi': ku['kullanici_adi'],
-        'ad_soyad': ku['ad_soyad'],
-        'rol': ku['rol'],
-        'admin': ku['admin'],
-        'izinler': ku['izinler'],
-        'sifre_gecici': ku['sifre_gecici'],
-    }, ensure_ascii=False))
-
-
-@app.route('/dashboard/tezgah')
-def dashboard_tezgah_sayfasi():
-    """TASARIM ADAYI 2 — "Tezgah / Sıcak Nötr" (2026-07-28). Marka turuncusu
-    (logo #EC6736) birincil kimlik, ılık nötr zemin, yoğun tablo, süs katmanı yok.
-    /dashboard/onizleme (aday 1) ve /dashboard (canlı) ile yan yana karşılaştırılır.
-    Canlıya DOKUNMAZ."""
-    ku = panel_kullanici()
-    if not ku:
-        return render_template('panel_giris.html')
-    return render_template('dashboard_tezgah.html', panel_ku=json.dumps({
-        'kullanici_adi': ku['kullanici_adi'],
-        'ad_soyad': ku['ad_soyad'],
-        'rol': ku['rol'],
-        'admin': ku['admin'],
-        'izinler': ku['izinler'],
-        'sifre_gecici': ku['sifre_gecici'],
-    }, ensure_ascii=False))
-
-
-@app.route('/dashboard_eski')
-def dashboard_eski_sayfasi():
-    """Eski yönetim paneli (v2 canlıya alınınca yedek olarak saklanıyor).
-    Bu panel sayfa-izni filtresi TAŞIMAZ (her şeyi gösterir) — bu yüzden yalnız
-    admin erişebilir; kısıtlı kullanıcı buradan kısıtlamayı aşamaz."""
-    ku = panel_kullanici()
-    if not ku:
-        return render_template('panel_giris.html')
-    if not ku['admin']:
-        return redirect('/dashboard')
-    return render_template('dashboard.html')
-
-
-@app.route('/dashboard_legacy')
-def dashboard_legacy_sayfasi():
-    """Eski dashboard tasarımı (geri dönüş için saklanıyor). Admin-only (yukarıdaki
-    gerekçeyle — izin filtresi yok)."""
-    ku = panel_kullanici()
-    if not ku:
-        return render_template('panel_giris.html')
-    if not ku['admin']:
-        return redirect('/dashboard')
-    return render_template('dashboard_legacy.html')
 
 
 # ═══════════════════════ PANEL GİRİŞ / OTURUM ═══════════════════════
@@ -3336,33 +3296,10 @@ def andon_sayfasi():
                            panel_baslik='Robot Durum Paneli')
 
 
-@app.route('/andon_legacy')
-def andon_legacy_sayfasi():
-    """Eski andon tasarımı (geri dönüş için saklanıyor)."""
-    return render_template('andon.html')
-
-@app.route('/andon_v2')
-def andon_v2_preview():
-    """Andon V2 onizleme sayfasi."""
-    return render_template('andon_v2_preview.html')
-
-
 @app.route('/rapor')
 def rapor_sayfasi():
     """Operatörler için günlük üretim raporu paylaşım sayfası."""
     return render_template('rapor.html')
-
-
-@app.route('/andon_v4')
-def andon_v4_preview():
-    """Andon v4 Tema Önizleme."""
-    return render_template('andon_v4.html')
-
-
-@app.route('/andon_v5')
-def andon_v5_preview():
-    """Andon v5 — komuta merkezi tema önizlemesi (Robot Kaynak)."""
-    return render_template('andon_v5.html')
 
 
 @app.route('/andon_montaj')
@@ -3430,24 +3367,6 @@ def andon_tk1_sayfasi():
                            bolum_ad=ANDON_TK1_AD,
                            bolum_ikon='🏢',
                            panel_baslik='TK1 Masa Durum Paneli')
-
-
-@app.route('/andon_montaj_legacy')
-def andon_montaj_legacy_sayfasi():
-    """Eski Montaj andon tasarımı (geri dönüş için saklanıyor)."""
-    return render_template('andon_montaj.html')
-
-
-@app.route('/andon_metal_legacy')
-def andon_metal_legacy_sayfasi():
-    """Eski Metal Enjeksiyon andon tasarımı (geri dönüş için saklanıyor)."""
-    return render_template('andon_metal.html')
-
-
-@app.route('/dashboard_v3')
-def dashboard_v3_preview():
-    """Dashboard v3 Tema Önizleme."""
-    return render_template('dashboard_v3.html')
 
 
 # ─────────────────────────────────────────────────────────────
@@ -4227,7 +4146,7 @@ def uretim_ekle():
         # Birden fazla kayıt gelebilir
         satirlar = data.get('satirlar', [data])
         for satir in satirlar:
-            hata = _sayi_hatasi(satir, _ADET_ALANLARI, _ADET_UST, 'adet')
+            hata = _sayi_hatasi(satir, _ADET_ALANLARI, _ADET_UST, 'adet') or HURDA.dogrula(satir)[1]
             if hata:
                 return jsonify({'hata': hata}), 400
         tek_satir = (len(satirlar) == 1)
@@ -4435,6 +4354,7 @@ def uretim_ekle():
                 # NULL kalıyordu ve zaman çizelgesinde hiç görünmezlerdi.
                 simdi
             ))
+            HURDA.kaydet(c, c.lastrowid, satir.get('nok_adet'), HURDA.dogrula(satir)[0])
             eklenen += 1
 
         conn.commit()
@@ -4504,7 +4424,7 @@ def uretim_guncelle(uid):
         if not ok:
             return jsonify({'hata': hata}), 403
     data = request.get_json() or {}
-    hata = _sayi_hatasi(data, _ADET_ALANLARI, _ADET_UST, 'adet')
+    hata = _sayi_hatasi(data, _ADET_ALANLARI, _ADET_UST, 'adet') or HURDA.dogrula(data)[1]
     if hata:
         return jsonify({'hata': hata}), 400
     conn = None
@@ -4592,6 +4512,7 @@ def uretim_guncelle(uid):
             pak,
             uid
         ))
+        HURDA.kaydet(c, uid, data.get('nok_adet'), HURDA.dogrula(data)[0])
         conn.commit()
         return jsonify({'basarili': True})
     except Exception as e:
@@ -18363,6 +18284,9 @@ _OTO_VARSAYILAN = {
                        'bildirim_push': [], 'bildirim_mail': [],
                        'ref_depolar': [], 'alt_depolar': [], 'kisit_disi_parcalar': [],
                        'eksi_dusulen': []},
+    # GECE VERİTABANI YEDEĞİ (2026-12-24, db_yedek.py): klasor boş = uygulamanın yanındaki
+    # yedek/db. ikinci_klasor panelden girilir (Sistem Durumu): başka disk / paylaşım.
+    'db_yedek':       {'etkin': True, 'saat': '02:30', 'klasor': '', 'ikinci_klasor': '', 'gun': 14, 'ay': 12},
     'agent_nobeti':   {'etkin': True, 'kontrol_dk': 10, 'hatirlatma_saat': 6,
                        'alicilar': []},
     # CFI/COP'u EKRAN ROBOTU yerine IT'nin staging tablosuyla yaz (Simone Rota,
@@ -22418,6 +22342,119 @@ def proje_benim():
     return jsonify({'isler': out, 'acik': sum(1 for d in out if d['durum'] != 'tamam')})
 
 
+# ══════════════════════════════════════════════════════════════════════
+# SİSTEM DURUMU (kullanıcı 2026-12-24): gece yedeği + sunucu izleme
+# ══════════════════════════════════════════════════════════════════════
+def _yedek_dbleri():
+    import database as _db
+    return {'uretim.db': _db.DB_PATH, 'pilot.db': _pilot_db_yolu()}
+
+
+def db_yedek_job(elle=False):
+    """Gece yedeği. Alınamazsa ya da ikinci kopya gidemezse teknik uyarı maili."""
+    cfg = _oto_config().get('db_yedek') or {}
+    if not elle and not cfg.get('etkin', True):
+        return None
+    try:
+        sonuc = db_yedek.al(_yedek_dbleri(), cfg)
+        print(f"[DB-YEDEK] {sonuc['dosya']} · {sonuc['boyut_mb']} MB")
+    except Exception as e:
+        sonuc = {'zaman': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'hata': f'{type(e).__name__}: {e}'}
+        print(f"[DB-YEDEK] HATA: {sonuc['hata']}")
+    conn = db_connect()
+    try:
+        db_yedek.durum_yaz(conn, sonuc)
+    finally:
+        conn.close()
+    sorun = sonuc.get('hata') or sonuc.get('ikinci_hata')
+    if sorun and not elle:
+        _teknik_uyari_mail(
+            'Cofle Forge — veritabanı yedeği ' + ('ALINAMADI' if sonuc.get('hata') else 'ikinci klasöre kopyalanamadı'),
+            f"Neden : {sorun}\nZaman : {sonuc['zaman']}\n\nPanel › Sistem › Sistem Durumu sayfasından yeniden denenebilir.\n")
+    return sonuc
+
+
+def _db_yedek_kacirildi():
+    cfg = _oto_config().get('db_yedek') or {}
+    return bool(cfg.get('etkin', True)) and not db_yedek.bugun_alindi(cfg)
+
+
+@app.route('/api/sistem/durum', methods=['GET'])
+@panel_gerekli(admin=True)
+def sistem_durum():
+    cfg = _oto_config().get('db_yedek') or {}
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'izleme.json'), encoding='utf-8') as f:
+            izleme = json.load(f)
+        izleme['calisiyor'] = datetime.now() - datetime.strptime(izleme['son'], '%Y-%m-%d %H:%M:%S') < timedelta(minutes=30)
+    except Exception:
+        izleme = None                       # görev kurulmamış ya da henüz hiç koşmamış
+    return jsonify({'yedek': {'son': db_yedek.durum_oku(get_db()), 'klasor': db_yedek.ana_klasor(cfg),
+                              'ikinci_klasor': cfg.get('ikinci_klasor') or '', 'saat': cfg.get('saat'),
+                              'etkin': bool(cfg.get('etkin', True)), 'liste': db_yedek.liste(cfg)[:30]},
+                    'izleme': izleme, 'gelistirme_kopyasi': bool(_gelistirme_kopyasi())})
+
+
+@app.route('/api/sistem/yedek_al', methods=['POST'])
+@panel_gerekli(admin=True)
+def sistem_yedek_al():
+    sonuc = db_yedek_job(elle=True)
+    if sonuc.get('hata'):
+        return jsonify({'hata': 'Yedek alınamadı: ' + sonuc['hata']}), 500
+    return jsonify({'basarili': True, 'mesaj': f"Yedek alındı ({sonuc['boyut_mb']} MB)", 'sonuc': sonuc})
+
+
+@app.route('/api/sistem/yedek_ayar', methods=['POST'])
+@panel_gerekli(admin=True)
+def sistem_yedek_ayar():
+    """{ikinci_klasor} — boş = ikinci kopya yok. Klasöre YAZILABİLDİĞİ kaydetmeden denenir."""
+    yol = str((request.get_json(silent=True) or {}).get('ikinci_klasor') or '').strip()
+    if len(yol) > 250:
+        return jsonify({'hata': 'Klasör yolu çok uzun'}), 400
+    if yol:
+        if not os.path.isabs(yol):
+            return jsonify({'hata': 'Tam klasör yolu yazın (örn. D:\\ForgeYedek ya da \\\\sunucu\\klasor)'}), 400
+        dene = os.path.join(yol, f'_forge_deneme_{secrets.token_hex(4)}.tmp')
+        try:
+            os.makedirs(yol, exist_ok=True)
+            with open(dene, 'w') as f:
+                f.write('deneme')
+            os.remove(dene)
+        except OSError as e:
+            return jsonify({'hata': f'Sunucu bu klasöre yazamıyor: {e.strerror or e}'}), 400
+    cfg = _oto_config()
+    if _OTO_CONFIG_HATA['mesaj']:           # bozuk dosyanın üstüne varsayılanları yazma
+        return jsonify({'hata': 'oto_config.json okunamıyor, önce o düzeltilmeli: ' + _OTO_CONFIG_HATA['mesaj']}), 409
+    cfg.setdefault('db_yedek', {})['ikinci_klasor'] = yol
+    _oto_config_yaz(cfg)
+    return jsonify({'basarili': True, 'mesaj': 'İkinci yedek klasörü kaydedildi' if yol else 'İkinci kopya kapatıldı'})
+
+
+# ── Ayrı dosyalardaki modüller ──
+def _talimat_resimleri(conn, ref):
+    """İş talimatındaki teknik resimler: yalnız kodun KENDİSİ, tarayıcıda açılan ve arşivde olmayanlar."""
+    import teknik_resim as TR
+    if not KUR.modul('as400'):
+        return []
+    tam = TR.ara(conn, ref, _tr_kokler(), butce=8).get('tam') or []
+    acilan = [x for x in tam if x['tarayicida']]
+    return [{k: x[k] for k in ('id', 'ad', 'tarih', 'uzanti')} for x in ([x for x in acilan if not x['eski']] or acilan)[:5]]
+
+
+def _talimat_resim_dosya(conn, rid):
+    import teknik_resim as TR
+    d = TR.dosya(conn, rid, _tr_kokler())
+    if d and not os.path.isfile(d[0]):
+        TR.erisim_sagla(os.path.dirname(d[0]))
+    return (d[0], d[1], TR.MIME.get(d[2], 'application/octet-stream')) if d else None
+
+
+kayit_gecmisi.kur(app, panel_kullanici, _istemci_ip, panel_gerekli)
+HURDA.kur(app, get_db, panel_gerekli, GECERLI_BOLUMLER, KUR.FAALIYET_BOLUMLERI, kayit_hatti)
+is_talimati.kur(app, get_db, panel_gerekli, operator_required, _talimat_resimleri, _talimat_resim_dosya,
+                fikstur_goster=KUR.bolum_var('kaynak'))
+
+
 if __name__ == '__main__':
     # Windows konsolu (cp1254) Unicode sembolleri (→ • ✓ emoji) encode EDEMEZ →
     # print() UnicodeEncodeError fırlatır; bu bir yanıt yolunda olursa (örn. mail
@@ -22479,6 +22516,12 @@ if __name__ == '__main__':
             # Bakım makine kataloğu günde bir (Halil Bey: günde bir yeterli);
             # anahtar yoksa iş sessizce döner.
             _ek.append((6, 30, bakim_katalog_job, 'Bakım Makine Kataloğu'))
+            # Gece veritabanı yedeği (2026-12-24); sunucu o saatte kapalıysa açılışta alınır
+            try:
+                _yh, _ym = (int(x) for x in str((_ocfg.get('db_yedek') or {}).get('saat')).split(':'))
+            except (TypeError, ValueError):
+                _yh, _ym = 2, 30
+            _ek.append((_yh, _ym, db_yedek_job, 'Veritabanı Yedeği', _db_yedek_kacirildi))
             # Bölüm kapasitesi: AS400 açık iş emirleri her sabah (plan koşularından önce)
             _ek.append((6, 40, bolum_kapasite_talep_job, 'Kapasite İş Emirleri'))
             # Kaynak planı: AS400'den kur + stok ölç + artışları duyur (07:00, 13:00).

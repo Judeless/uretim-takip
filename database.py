@@ -1064,6 +1064,9 @@ def init_db(_ikinci_tur=False):
     # Sadece: (hedef_cycle_time = 0/NULL VE üretim kaydı olan VE bolum='kaynak') olanları
     # yeniden değerlendir; manuel tanımlanmış (cycle_time>0) referanslara dokunma.
     try:
+        # İfade indeksi (2026-12-24): alt sorgu her referans için bütün üretim tablosunu
+        # tarıyordu → her açılış 13-20 sn bekliyordu. Sonuç aynı, yalnız arama hızlı.
+        c.execute("CREATE INDEX IF NOT EXISTS ix_uretim_ref_norm ON uretim_kayitlari (UPPER(REPLACE(referans_kodu,' ','')))")
         c.execute('''
             UPDATE referans_listesi
             SET bolum = (
@@ -2191,6 +2194,11 @@ def init_db(_ikinci_tur=False):
             created_at TEXT DEFAULT (datetime('now', 'localtime'))
         )
     ''')
+
+    # Ayrı dosyalardaki modüllerin tabloları (2026-12-24)
+    import hurda as _h, is_talimati as _it, kayit_gecmisi as _kg
+    for _m in (_h, _it, _kg):
+        _m.tablo_kur(c)
 
     # KURULUM PROFİLİ: bilinen şifreli yönetici YALNIZ Cofle'de açılır. Markalı
     # kurulumun (internete açık yeni sunucu) yöneticisini kurulum_hazirla.py

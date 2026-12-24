@@ -82,3 +82,11 @@ if ($satir.handle_toplam -ge 500000)   { $uyari += "toplam handle $($satir.handl
 if ($uyari.Count) {
     ("{0}  {1}" -f $satir.zaman, ($uyari -join ' | ')) | Out-File -FilePath (Join-Path $dir 'UYARI.txt') -Append -Encoding utf8
 }
+
+# v3 (2026-12-24): uygulama / sayac / internet adresi / disk / yedek kontrolu + mail uyarisi.
+# Ayri Python sureci: uygulama coktugunde de calisir. Esik uyarilari da ayni maile girer.
+$py = 'C:\Program Files\Python313\python.exe'
+$izleme = Join-Path $PSScriptRoot 'izleme.py'
+if ((Test-Path $py) -and (Test-Path $izleme)) {
+    & $py $izleme ($uyari -join ' | ') 2>&1 | Out-File -FilePath (Join-Path $dir 'izleme_son.txt') -Encoding utf8
+}
