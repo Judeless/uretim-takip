@@ -7,6 +7,8 @@ ayrıca 12. aydan önce alınmış olan launchları da 0 adet ve S ile kapatalı
 SUNUCUDA, promanage (RDP) oturumunda çalışır: sunucu\\Launch_Kapat.bat
   1) Açık launch'ları AS400'den TAZE okur (durum 40, ana depo 01D/MT2 = TK2) ve listeyi
      ekrana + tarayıcıya basar. Buraya kadar AS400'e hiçbir şey yazılmaz.
+  Kapatma EKRAN ROBOTUYLA yapılır (teyit_gir.js … 0 S SIFIR, Session B): BPRCF0I tablosu 0 adedi
+  '04E-Incorrect qty' ile reddediyor (2026-12-25, 26-162523). Launch başına ~40 sn.
   2) Onay yazılırsa ÖNCE TEK launch kapatılır ve BPROF0'dan doğrulanır; tutmazsa durur.
   3) İkinci onayla kalanlar tek tek kapatılır; her biri yazmadan hemen önce yeniden okunur.
 
@@ -34,6 +36,7 @@ for _p in (AS, KOK):
 
 SEMA = 'TKC0301F'
 DB = os.path.join(KOK, 'uretim.db')
+GELISTIRME = os.path.join(KOK, 'data', 'GELISTIRME_KOPYASI.json')
 KALAN_SINIRI = 15
 TARIH_SINIRI = date(2026, 12, 1)
 TK2_DEPO = ('01D', 'MT2')
@@ -149,20 +152,37 @@ def kapat_tek(l, oku, yaz, bekle=time.sleep):
         return 'atlandi', f'artık açık değil (durum {durum})'
     if abs(teyitli - l['teyitli']) > 0.001:
         return 'atlandi', f"liste çekildikten sonra teyit girilmiş ({l['teyitli']:g} → {teyitli:g})"
-    r = yaz(l['anahtar'])
-    iz = f"anahtar {r.get('anahtar') or '-'}"
-    if not r.get('ok') or r.get('durum') == 'mevcut':
-        return 'hata', f"{r.get('durum')}: {r.get('not') or r.get('mesaj') or '-'} · {iz}"
-    for _ in range(6):                                     # BPROF0 birkaç saniye geç güncellenebiliyor
+    r = yaz(l)
+    for _ in range(6 if r.get('ok') else 2):               # robot hata dese de kapanmış olabilir: ERP'ye bak
         durum, sonra = oku(l['anahtar'])
         if durum == '70':
             break
         bekle(2)
     if durum != '70':
-        return 'hata', f'satır işlendi ama launch kapanmadı (durum {durum}) · {iz}'
+        return 'hata', f"kapanmadı (durum {durum}) · {r.get('mesaj') or '-'}"
     if abs(sonra - teyitli) > 0.001:
-        return 'hata', f'kapandı ama teyitli adet değişti ({teyitli:g} → {sonra:g}) · {iz}'
-    return 'kapandi', f'0 adet S · teyitli {sonra:g} · {iz}'
+        return 'hata', f"kapandı ama teyitli adet değişti ({teyitli:g} → {sonra:g}) · ERP'yi kontrol edin"
+    return 'kapandi', f'0 adet S · teyitli {sonra:g}'
+
+
+def robot_sonucu(cikti, hata):
+    """teyit_gir.js çıktısı → {'ok', 'mesaj'}."""
+    satir = [x.strip() for x in (cikti or '').splitlines() if x.strip()]
+    if not hata and 'SONUC=OK' in satir:
+        return {'ok': True, 'mesaj': ''}
+    return {'ok': False, 'mesaj': hata or next((x for x in satir if x.startswith('HATA')), satir[-1] if satir else 'robot çıktı vermedi')}
+
+
+def son_ekran(no, klasor=None):
+    """Robotun o launch için kaydettiği son ekran dökümü (hata anındaki görüntü)."""
+    klasor = klasor or os.path.join(AS, 'teyit_loglari')
+    try:
+        ad = max(x for x in os.listdir(klasor) if x.endswith(f'_{no}.txt'))
+        with open(os.path.join(klasor, ad), encoding='cp1254', errors='replace') as f:
+            t = f.read()
+        return f'{ad}\n' + t[t.rindex('---------- EKRAN ['):].strip()
+    except (OSError, ValueError):
+        return ''
 
 
 def hepsini_kapat(aday, oku, yaz, kaydet, bekle=time.sleep, yaz_ekran=print, ardisik_hata=3):
@@ -210,11 +230,11 @@ def _sor(metin):
 
 
 def main():
+    if os.path.exists(GELISTIRME):
+        print('Bu makine geliştirme kopyası. Aracı SUNUCUDA, promanage oturumunda çalıştırın.')
+        return
     import as400_config as CFG
-    import as400_teyit_import as TI
-    from forge.as400_ortak import _import_canli, _import_program_kapali      # canlı teyitle AYNI kapılar
-    from forge.oto_ayar import _oto_config
-    imp = _oto_config().get('teyit_import') or {}
+    import forge.as400_ortak as FO
     print('AÇIK LAUNCH TEMİZLİĞİ (TK2)\n')
     cn = CFG.baglan(timeout=30)
     print(f'AS400 bağlantısı tamam (profil {CFG.DB_KULLANICI}). Açık launchlar okunuyor...')
@@ -252,13 +272,6 @@ def main():
         print(f'(Liste dosyası açılamadı: {e})')
     if not aday:
         return
-    if not _import_canli('teyit_import'):
-        print("\nTablodan teyit yolu bu makinede açık değil; yalnız liste alındı.")
-        return
-    kapali = _import_program_kapali()
-    if kapali:
-        print(f'\n{kapali}\nYalnız liste alındı.')
-        return
 
     print('\nBuraya kadar AS400\'e HİÇBİR ŞEY yazılmadı. Kapatma geri alınamaz (ERP\'de elle açılır).')
     print(f'  1 = {len(aday) - len(dik)} launch kapat (DİKKAT listesi hariç)')
@@ -283,17 +296,29 @@ def main():
     def oku(k):
         return durum_oku(cn, k)
 
-    def yaz(k):
-        return TI.teyit_yaz(k, 0, flsa='S', cn=cn, kalan_kontrol=False, sifir_kapat=True,
-                            bekleme_sn=int(imp.get('bekleme_sn') or 60))
+    def yaz(l):
+        return robot_sonucu(*FO._as400_robot_calistir(
+            'teyit_gir.js', [f"{l['anahtar'][1]:02d}", l['anahtar'][2], l['kod'], 0, 'S', 'SIFIR'], 150))
+
+    print("\nEkran robotu (PCOMM Session B) kontrol ediliyor, 3 dakikaya kadar sürebilir...")
+    hazir, mesaj = FO._as400_oturum_hazirla()
+    print(f'  {mesaj}')
+    if hazir not in ('OK', 'ZATEN'):
+        print("  Session B hazır görünmüyor. PCOMM B'de elle giriş yapıp ana menüye gelin.")
+        if _sor('  B ana menüdeyse DEVAM yazın:') != 'DEVAM':
+            print('Vazgeçildi, hiçbir launch kapatılmadı.')
+            return
 
     print('\nÖnce tek launch deneniyor...')
     ilk = hepsini_kapat(is_[:1], oku, yaz, kaydet)
     if not ilk.get('kapandi'):
+        print('\nRobotun gördüğü son ekran:\n' + (son_ekran(is_[0]['anahtar'][2]) or '(kayıt yok)'))
         print('\nDeneme launch\'ı kapanmadı; diğerlerine DOKUNULMADI. Bu pencerenin resmini gönderin.')
         return
     if len(is_) > 1:
-        print(f"İsterseniz AS400'den {is_[0]['emir']} launch'ına bakın.")
+        print(f"İsterseniz AS400'den {is_[0]['emir']} launch'ına bakın (B ekranını kullanmadan).")
+        print(f"Kalanlar yaklaşık {round((len(is_) - 1) * 42 / 60)} dakika sürer. Bu sırada Session B'ye dokunmayın; "
+              "16:45'teki transfer iptalinden önce bitmesi iyi olur.")
         if _sor(f'Kalan {len(is_) - 1} launch için DEVAM yazın:') != 'DEVAM':
             print('Durduruldu; yalnız deneme launch\'ı kapatıldı.')
             return

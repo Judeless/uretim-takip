@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Açık launch temizliği (0 adet + S). AS400 yerine sahte bağlantı kullanılır."""
+"""Açık launch temizliği (0 adet + S). AS400 ve ekran robotu yerine sahteleri kullanılır."""
 import sqlite3
 import tempfile
 import unittest
@@ -11,16 +11,27 @@ import launch_kapat as LK
 
 
 class SahteAS400:
-    """XPRO90 / BPROF0 / BPRCF0I'yi taklit eder; yazılan satırı program gibi işler."""
+    """XPRO90 / BPROF0'ı ve 0 + S ile kapatan ekran robotunu taklit eder."""
     KOL = ['Q0RED1', 'Q0RED2', 'Q0RENU', 'Q0ARTI', 'Q0AVAN', 'Q0QTOR', 'Q0QTRI', 'Q0MGPR',
            'Q0LPD1', 'Q0LPD2', 'Q0LPD3', 'Q0LPD4', 'Q0IPD1', 'Q0IPD2', 'Q0IPD3', 'Q0IPD4', 'URUN_TANIMI']
 
     def __init__(self, red=(), kapanmaz=()):
-        self.l, self.yazilan, self.red, self.kapanmaz = {}, [], set(red), set(kapanmaz)
+        self.l, self.yazilan, self.red, self.kapanmaz, self.gecikme = {}, [], set(red), set(kapanmaz), set()
 
     def launch(self, no, kod, adet, teyitli, tarih, depo='01D', durum='40'):
         t = [20, int(tarih[2:4]), int(tarih[5:7]), int(tarih[8:10])]
         self.l[no] = [20, 26, no, kod, durum, adet, teyitli, depo] + t + t + ['TANIM']
+
+    def robot(self, script, args, sure):
+        assert script == 'teyit_gir.js' and [str(x) for x in args[3:]] == ['0', 'S', 'SIFIR'], args
+        no = args[1]
+        assert args[0] == '26' and args[2] == self.l[no][3]
+        self.yazilan.append(args)
+        if no in self.red:
+            return 'OK: ozet\nHATA: Ekran 0 adedi kabul etmedi\nSONUC=IPTAL\n', None
+        if no not in self.kapanmaz:
+            self.l[no][4] = '70'
+        return ('', 'Robot zaman aşımı') if no in self.gecikme else ('OK\nSONUC=OK\n', None)
 
     def cursor(self):
         return self
@@ -30,23 +41,7 @@ class SahteAS400:
 
     def execute(self, sorgu, p=()):
         self.description, p = None, list(p)
-        if 'SYSCOLUMNS' in sorgu:
-            self.r = [(k, 'DECIMAL', 15) for k in TI.ZORUNLU + (TI.REFERANS_KOLONU,) + TI.DURUM_KOLONLARI]
-        elif sorgu.startswith('INSERT'):
-            self.yazilan.append(p)
-            no = p[2]
-            if no not in self.red and no not in self.kapanmaz and p[4] == 'S':
-                self.l[no][4] = '70'
-                self.l[no][6] += p[3]
-            self.r = []
-        elif 'J0STAT' in sorgu and 'WHERE RRN' in sorgu:
-            red = self.yazilan[p[0] - 1][2] in self.red
-            self.r = [('2' if red else '1', '[04E-Incorrect qty]' if red else '', '', '', '', '', '', '')]
-        elif 'J0STAT' in sorgu:                              # mükerrer freni
-            self.r = []
-        elif 'RRN(x)' in sorgu:
-            self.r = [(len(self.yazilan),)]
-        elif 'XPRO90' in sorgu:
+        if 'XPRO90' in sorgu:
             self.r = [tuple(x[:3]) for x in self.l.values() if x[4] == '40']
         elif 'p.*' in sorgu:
             self.description = [(k,) for k in self.KOL]
@@ -65,7 +60,6 @@ class SahteAS400:
 
 class LaunchKapat(unittest.TestCase):
     def setUp(self):
-        TI._KOLON_ONBELLEK.clear()
         self.a = SahteAS400()
 
     def aday(self, uretilen=None):
@@ -75,7 +69,7 @@ class LaunchKapat(unittest.TestCase):
         son = {}
         say = LK.hepsini_kapat(
             aday, lambda k: LK.durum_oku(self.a, k),
-            lambda k: TI.teyit_yaz(k, 0, flsa='S', cn=self.a, kalan_kontrol=False, sifir_kapat=True, bekleme_sn=0),
+            lambda l: LK.robot_sonucu(*self.a.robot('teyit_gir.js', ['26', l['anahtar'][2], l['kod'], 0, 'S', 'SIFIR'], 1)),
             lambda l, s, m: son.__setitem__(l['anahtar'][2], (s, m)), bekle=lambda s: None, yaz_ekran=lambda *x: None)
         return say, son
 
@@ -104,7 +98,6 @@ class LaunchKapat(unittest.TestCase):
         self.a.launch(1, 'A', 100, 95, '2026-11-01')
         say, son = self.calistir(self.aday()[0])
         self.assertEqual(say, {'kapandi': 1}, son)
-        self.assertEqual(self.a.yazilan[0][:5], [20, 26, 1, 0.0, 'S'])
         self.assertEqual((self.a.l[1][4], self.a.l[1][6]), ('70', 95))
 
     def test_arada_teyit_girilen_ya_da_kapanan_atlanir(self):
@@ -121,11 +114,11 @@ class LaunchKapat(unittest.TestCase):
         self.a.red, self.a.kapanmaz = {1, 2}, {3}
         say, son = self.calistir(self.aday()[0])
         self.assertEqual(say, {'hata': 3})
-        self.assertIn('04E', son[1][1])
+        self.assertIn('kabul etmedi', son[1][1])
         self.assertIn('kapanmadı', son[3][1])
         self.assertEqual(len(self.a.yazilan), 3)
 
-    def ekrandan(self, *yanitlar, canli=True, kapali=''):
+    def ekrandan(self, *yanitlar, oturum='ZATEN', gelistirme=False):
         """Aracı baştan sona, kullanıcının yazacağı yanıtlarla çalıştırır → ekran çıktısı."""
         import contextlib
         import io
@@ -136,8 +129,9 @@ class LaunchKapat(unittest.TestCase):
         os.makedirs(os.path.join(gecici, 'Desktop'))
         cikti = io.StringIO()
         with mock.patch.object(CFG, 'baglan', lambda **k: self.a), \
-                mock.patch.object(FO, '_import_canli', lambda *k: canli), \
-                mock.patch.object(FO, '_import_program_kapali', lambda: kapali), \
+                mock.patch.object(FO, '_as400_robot_calistir', self.a.robot), \
+                mock.patch.object(FO, '_as400_oturum_hazirla', lambda: (oturum, 'oturum')), \
+                mock.patch.object(LK, 'GELISTIRME', gecici if gelistirme else os.path.join(gecici, 'yok')), \
                 mock.patch.object(LK, 'DB', os.path.join(gecici, 'd.db')), \
                 mock.patch.object(LK, 'son_uretim', lambda: self.uretilen), \
                 mock.patch.object(LK.os.path, 'expanduser', lambda x: gecici), \
@@ -158,17 +152,19 @@ class LaunchKapat(unittest.TestCase):
         self.a.launch(33333, '94.LTK.3', 100, 95, '2026-12-10')
         self.a.launch(44444, '94.LTK.4', 100, 0, '2026-11-01')
         self.uretilen = {'94LTK1': '2026-12-24'}
-        return lambda: sorted(p[2] for p in self.a.yazilan)
+        return lambda: sorted(p[1] for p in self.a.yazilan)
 
     def test_ekran_onaysiz_hicbir_sey_yazmaz(self):
         yazilan = self.ornek()
         for y in ([], [''], ['3'], ['2', '', 'evet'], ['1', '', '']):
             self.ekrandan(*y)
             self.assertEqual(yazilan(), [], y)
-        self.ekrandan('2', '', 'KAPAT', 'DEVAM', canli=False)
-        self.ekrandan('2', '', 'KAPAT', 'DEVAM', kapali='program kapalı')
+        self.ekrandan('2', '', 'KAPAT', '', oturum=None)                # robot oturumu hazır değil
         self.assertEqual(yazilan(), [])
         self.assertTrue(self.liste[0].startswith('Kapatilacak_Launchlar_'))
+        with self.assertRaises(sqlite3.OperationalError):               # laptopta AS400'e hiç bağlanmaz
+            self.ekrandan('2', '', 'KAPAT', 'DEVAM', gelistirme=True)
+        self.assertEqual(yazilan(), [])
 
     def test_ekran_once_tek_sonra_kalanlar(self):
         yazilan = self.ornek()
@@ -187,10 +183,13 @@ class LaunchKapat(unittest.TestCase):
         self.assertEqual(yazilan(), [22222])
 
     def test_normal_teyitte_sifir_adet_yazilamaz(self):
-        for ek in ({'flsa': 'S'}, {'flsa': 'A', 'sifir_kapat': True}):
-            self.assertEqual(TI.teyit_yaz('26-1', 0, cn=self.a, **ek)['durum'], 'hata')
-        self.assertEqual(TI.teyit_yaz('26-1', 'x', cn=self.a, flsa='S', sifir_kapat=True)['durum'], 'hata')
-        self.assertEqual(self.a.yazilan, [])
+        for bayrak in 'AS':
+            self.assertEqual(TI.teyit_yaz('26-1', 0, cn=self.a, flsa=bayrak)['durum'], 'hata')
+
+    def test_robot_hata_dese_de_kapanmissa_kapandi_sayilir(self):
+        self.a.launch(1, 'A', 100, 95, '2026-11-01')
+        self.a.gecikme = {1}
+        self.assertEqual(self.calistir(self.aday()[0])[0], {'kapandi': 1})
 
 
 if __name__ == '__main__':

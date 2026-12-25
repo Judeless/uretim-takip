@@ -193,7 +193,7 @@ def emir_bilgi(emir, cn=None, kullanici=None):
 
 def teyit_yaz(emir, adet, flsa='A', referans=None, kutuphane=KUTUPHANE, tablo=TABLO,
               bekleme_sn=60, yokla_sn=3, zorla=False, cn=None, sadece_yaz=False,
-              kullanici=None, ekler=None, kalan_kontrol=True, sifir_kapat=False):
+              kullanici=None, ekler=None, kalan_kontrol=True):
     """Bir üretim emri teyidi yazar ve programın işlemesini bekler.
 
     emir : '26-200385' (yıl-numara) ya da (20, 26, 200385)
@@ -203,8 +203,8 @@ def teyit_yaz(emir, adet, flsa='A', referans=None, kutuphane=KUTUPHANE, tablo=TA
            adedi aşamaz. ERP'nin KENDİ freni YOKTUR: 2026-09-22 testinde 297 kalan
            emre 500 adet gönderildi ve J0STAT=1 ile KABUL EDİLDİ. Bilerek fazla
            göndermek gerekirse kalan_kontrol=False.
-    sifir_kapat: 0 adet YALNIZ bununla ve flsa='S' ile yazılır (launch'ı üretim girmeden
-           kapatır — launch_kapat.py, 2026-12-25). Normal teyitte 0 adet hatadır.
+    0 ADET + S BU TABLODAN GEÇMEZ: 2026-12-25'te 26-162523 ile denendi, program
+           '04E-Incorrect qty' verdi. Üretimsiz kapatma ekran robotuyla (launch_kapat.py).
     ekler: isteğe bağlı kolonlar {'J0ARTI': referans kodu, 'J0CRCD': rientro
            neden kodu, 'J0MGPR': ana depo, 'J0COMM': iş emri} — Simone'nin
            listesinde yoklar ama tabloda varlar; '01E' alırsak sırayla denenir
@@ -227,8 +227,7 @@ def teyit_yaz(emir, adet, flsa='A', referans=None, kutuphane=KUTUPHANE, tablo=TA
         adet_f = float(adet)
     except (TypeError, ValueError):
         adet_f = -1.0
-    sifir = sifir_kapat and adet_f == 0 and str(flsa or '').strip().upper()[:1] == 'S'
-    if (adet_f <= 0 and not sifir) or adet_f > 9999999:
+    if adet_f <= 0 or adet_f > 9999999:
         return {'ok': False, 'durum': 'hata', 'not': f'geçersiz adet: {adet!r}'}
     flsa = str(flsa or 'A').strip().upper()[:1]
     if flsa not in FLSA_DEGERLERI:

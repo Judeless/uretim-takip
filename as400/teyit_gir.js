@@ -22,7 +22,10 @@ var BAYRAK = (args.length >= 5 && ("" + args(4)).toUpperCase() === "S") ? "S" : 
 // 6. arg 'DRYRUN' → adet+bayrak yazilir, dogrulanir ama F6 BASILMAZ (IPTAL edilir).
 // Guvenli test icin (ozellikle S mekanigini commit etmeden dogrulamak). Flask ASLA gondermez.
 var DRYRUN = (args.length >= 6 && ("" + args(5)).toUpperCase() === "DRYRUN");
-if (!/^\d{2}$/.test(YIL) || !/^\d{1,7}$/.test(NO) || !/^\d{1,5}$/.test(ADET) || parseInt(ADET, 10) <= 0) {
+// 6. arg 'SIFIR' (2026-12-25) -> 0 ADET + S: launch'i uretim girmeden kapatir (launch_kapat.py).
+// Yalniz adet tam "0" ve bayrak S iken gecerli; normal teyitte 0 adet yine reddedilir.
+var SIFIR = (args.length >= 6 && ("" + args(5)).toUpperCase() === "SIFIR") && BAYRAK === "S" && ADET === "0";
+if (!/^\d{2}$/.test(YIL) || !/^\d{1,7}$/.test(NO) || !/^\d{1,5}$/.test(ADET) || (parseInt(ADET, 10) <= 0 && !SIFIR)) {
     WScript.Echo("HATA: gecersiz parametre (yil=" + YIL + " no=" + NO + " adet=" + ADET + ")");
     WScript.Echo("SONUC=IPTAL"); WScript.Quit(2);
 }
@@ -99,6 +102,15 @@ function iptal(neden) {
     dump("iptal-ani");
     try { guvenliBirak(); } catch (e) {}
     log("SONUC=IPTAL"); logDosya.Close(); WScript.Quit(2);
+}
+function sayi(t) { return parseFloat(t.replace(/\./g, "").replace(",", ".")); }
+// 0 adetle kapatmada HICBIR malzeme cekilmemeli: cekim adedi 0 degilse DUR (stok bozulmasin).
+function sifirMalzemeKontrol(e) {
+    var l = e.split("\n");
+    for (var i = 0; i < l.length; i++) {
+        var m = /([\d.,]+)\s+[AS]\s*$/.exec(l[i]);
+        if (m && sayi(m[1]) !== 0) iptal("0 adet kapatmada malzeme cekimi gorunuyor: '" + l[i].replace(/\s+$/, "") + "'");
+    }
 }
 function bosluksuz(t) { return t.replace(/\s+/g, ""); }
 function anaMenuyeDon(maks) {
@@ -222,6 +234,10 @@ if (mevcut !== BAYRAK) {
     if (satirQ.charAt(satirQ.length - 1) !== BAYRAK)
         iptal("Bayrak '" + BAYRAK + "' yazilamadi: '" + satirQ + "'");
 }
+if (SIFIR) {   // adet kolonu bos ya da 0 olmali (satirda bayraktan onceki son deger)
+    var sonDeger = satirQ.substring(0, satirQ.length - 1).replace(/\s+$/, "").split(/\s+/).pop();
+    if (/^[\d.,]+$/.test(sonDeger) && sayi(sonDeger) !== 0) iptal("Adet 0 degil: '" + satirQ + "'");
+}
 log("OK: adet " + ADET + " girildi, bayrak " + BAYRAK + ": '" + satirQ + "'");
 dump("adet");
 
@@ -261,6 +277,8 @@ for (var adim = 0; adim < 20 && !bitti; adim++) {
     }
     if (e.toLowerCase().indexOf("errore") >= 0 || e.toLowerCase().indexOf(" error") >= 0)
         iptal("Hata mesaji (adim " + adim + ")");
+    if (SIFIR && e.toLowerCase().indexOf("obligatory") >= 0) iptal("Ekran 0 adedi kabul etmedi (Quantity obligatory)");
+    if (SIFIR && e.indexOf("Summary materials") >= 0) sifirMalzemeKontrol(e);
 
     // (1) CHECK QUADRATURE denge penceresi (ozellikle S kapatmada) → F6 (Confirm)
     if (e.indexOf("CHECK QUADRATURE") >= 0) {
