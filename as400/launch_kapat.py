@@ -138,6 +138,11 @@ def sec(launchlar, uretilen, kalan_siniri=KALAN_SINIRI, tarih_siniri=TARIH_SINIR
     return aday, disi
 
 
+def deneme_sirasi(aday, hatali):
+    """Önce adedi tamam olanlar; daha önce kapatılırken hata alanlar en sona."""
+    return sorted(aday, key=lambda l: (l['emir'] in hatali, l['kalan'] > 0))
+
+
 def durum_oku(cn, k):
     """BPROF0'dan (durum, teyitli) — kapatma öncesi ve sonrası bağımsız okuma."""
     r = cn.cursor().execute(f'SELECT Q0AVAN, Q0QTRI FROM {SEMA}.BPROF0 '
@@ -287,8 +292,8 @@ def main():
     if not is_:
         print('Kapatılacak launch kalmadı.')
         return
-    # Deneme: adedi zaten tamam olan bir launch — 0 adet kabul edilmezse zarar vermez
-    is_.sort(key=lambda l: l['kalan'] > 0)
+    # Deneme: adedi zaten tamam ve daha önce hata almamış bir launch (hatalıda yarım satır kalmış olabilir)
+    is_ = deneme_sirasi(is_, {r[0] for r in db.execute("SELECT emir FROM as400_launch_kapat WHERE sonuc='hata'")})
     if _sor(f"{len(is_)} launch 0 adet + S ile kapatılacak. Onay için KAPAT yazın:") != 'KAPAT':
         print('Vazgeçildi, hiçbir launch kapatılmadı.')
         return

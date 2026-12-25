@@ -106,10 +106,14 @@ function iptal(neden) {
 function sayi(t) { return parseFloat(t.replace(/\./g, "").replace(",", ".")); }
 // 0 adetle kapatmada HICBIR malzeme cekilmemeli: cekim adedi 0 degilse DUR (stok bozulmasin).
 function sifirMalzemeKontrol(e) {
-    var l = e.split("\n");
-    for (var i = 0; i < l.length; i++) {
-        var m = /([\d.,]+)\s+[AS]\s*$/.exec(l[i]);
-        if (m && sayi(m[1]) !== 0) iptal("0 adet kapatmada malzeme cekimi gorunuyor: '" + l[i].replace(/\s+$/, "") + "'");
+    // Cekim adedi YALNIZ "Picking qty" sutunundan okunur (satir 6-21). Bossa cekim yoktur;
+    // solundaki sayilar stok / launch / eng adedidir (2026-12-25, 26-162523 yanlis durmasi).
+    var l = e.split("\n"), pb = -1, i;
+    for (i = 0; i < l.length && pb < 0; i++) pb = l[i].indexOf("Picking qty");
+    if (pb < 0) iptal("Malzeme ekraninda 'Picking qty' sutunu bulunamadi");
+    for (; i < 21 && i < l.length; i++) {
+        var c = l[i].substring(pb, pb + 12);
+        if (/[1-9]/.test(c)) iptal("0 adet kapatmada malzeme cekimi gorunuyor: '" + l[i].replace(/\s+$/, "") + "'");
     }
 }
 function bosluksuz(t) { return t.replace(/\s+/g, ""); }
@@ -263,7 +267,7 @@ if (DRYRUN) {
 // Data/Tipo/Costo alanlarina ASLA dokunulmaz (ERP otomatik doldurur).
 ps.SendKeys("[enter]"); bekle(); WScript.Sleep(1800);
 var confDogrulandi = false, f6Sayisi = 0, f23Basildi = false, sonEkran = "";
-var bitti = false, duraklama = 0;
+var bitti = false, duraklama = 0, ozetEnter = 0;
 for (var adim = 0; adim < 20 && !bitti; adim++) {
     var e = ekranStr();
     // (0) KAYIT KILIDI / dosya guncelleniyor (2026-07-23: "BPRCF2 in fase di
@@ -327,6 +331,7 @@ for (var adim = 0; adim < 20 && !bitti; adim++) {
             }
             confDogrulandi = true; dump("malzeme-ozeti");
         }
+        if (SIFIR && e === sonEkran && ++ozetEnter >= 2) iptal("Malzeme ozeti Enter ile ilerlemiyor (0 adet)");
         ps.SendKeys("[enter]"); bekle(); WScript.Sleep(1800); sonEkran = e; continue;
     }
     // (4) Islem bitti: Summary orders LISTESI (F6 sonrasi normal donus ekrani,

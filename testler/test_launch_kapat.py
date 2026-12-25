@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Açık launch temizliği (0 adet + S). AS400 ve ekran robotu yerine sahteleri kullanılır."""
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -190,6 +192,16 @@ class LaunchKapat(unittest.TestCase):
         self.a.launch(1, 'A', 100, 95, '2026-11-01')
         self.a.gecikme = {1}
         self.assertEqual(self.calistir(self.aday()[0])[0], {'kapandi': 1})
+
+    def test_deneme_hata_almis_launchla_baslamaz(self):
+        a = [{'emir': '1', 'kalan': 5}, {'emir': '2', 'kalan': 0}, {'emir': '3', 'kalan': 0}]
+        self.assertEqual([l['emir'] for l in LK.deneme_sirasi(a, {'2'})], ['3', '1', '2'])
+
+    @unittest.skipUnless(shutil.which('node'), 'node yok')
+    def test_ekran_robotu_sahte_5250de(self):
+        r = subprocess.run(['node', os.path.join(KOK, 'testler', 'robot_dene.js'), os.path.join(KOK, 'as400', 'teyit_gir.js')],
+                           capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == '__main__':
