@@ -212,9 +212,9 @@ _GUN_URETIM_TTL_SN = 60
 def _gun_ref_uretim(uretim_tarihi, referans, _onbellek={}):
     """O günün o referans için ÜRETİLEN toplamı (rework hariç).
 
-    launch_esle.gun_uretimi ile AYNI kuralları kullanır (rework ayıklama, tesis/
-    bölüm kapsamı) — burada ayrı bir SQL yazmak iki kuralın zamanla ayrışması
-    demekti.
+    launch_esle.teyide_esas_uretim ile AYNI kuralları kullanır (rework ayıklama,
+    tesis/bölüm kapsamı, yalnız SON operasyon) — burada ayrı bir SQL yazmak iki
+    kuralın zamanla ayrışması demekti.
 
     ÖNBELLEK KISA ÖMÜRLÜ (2026-11-12). Eskiden gün başına SÜREÇ ÖMRÜ BOYUNCA bir kez
     okunuyordu: günün ilk teyidi (sabah) o anki üretimi önbelleğe koyuyor,
@@ -233,16 +233,7 @@ def _gun_ref_uretim(uretim_tarihi, referans, _onbellek={}):
             if _d not in _sys.path:
                 _sys.path.insert(0, _d)
             import launch_esle as _le
-            harita = {}
-            for u in _le.gun_uretimi(uretim_tarihi):
-                # TEYIT DISI SATIRLAR SAYILMAZ (2026-08-27): gun_uretimi artik
-                # rework/tamir/punta kayitlarini SILMIYOR, bayrakliyor. Burada
-                # elenmezlerse mutabakat onlari "teyit edilmemis uretim" sanip
-                # ERP'ye fark gonderirdi — tam da onlemeye calistigimiz sey.
-                if u.get('teyit_disi'):
-                    continue
-                _k = getattr(_le, 'birlestirme_anahtari', _le.kanonik)(u.get('referans'))
-                harita[_k] = harita.get(_k, 0) + (u.get('adet') or 0)
+            harita = {k: g['adet'] for k, g in _le.teyide_esas_uretim(uretim_tarihi).items()}
         except Exception as e:
             print(f'[_gun_ref_uretim] okunamadi ({uretim_tarihi}): {e}')
             harita = None

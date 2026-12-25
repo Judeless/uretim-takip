@@ -911,35 +911,30 @@ def _mutabakat_farklari(conn, tarih):
       fark < 0  → FAZLA teyit (adet düşürüldü) → ERP'de fazla stok var; geri almak
                   NEGATİF hareket demektir, otomatik YAPILMAZ, yalnız raporlanır.
     COP (yil='CO') hurda hareketidir, üretim teyidi sayılmaz — hesaba katılmaz.
+    ÜRETİM ana kuyrukla AYNI hesaptan gelir (teyide_esas_uretim, 2026-12-25): kendi
+    SQL'i 1. op + 2. op adetlerini toplayıp ikinci kez teyit gönderiyordu.
     """
     import sys as _sys
     _d = os.path.join(KOK, 'as400')
     if _d not in _sys.path:
         _sys.path.insert(0, _d)
     import launch_esle as _le
-    bolumler = _le.LAUNCH_BOLUMLERI
-    uretim = {}
-    for r in conn.execute(f"""
-            SELECT u.referans_kodu ref, SUM(COALESCE(u.ok_adet,0)) toplam
-            FROM uretim_kayitlari u JOIN vardiyalar v ON v.id = u.vardiya_id
-            WHERE v.tarih = ? AND COALESCE(v.lokasyon,'TK2') = ?
-              AND COALESCE(v.bolum,'kaynak') IN ({','.join('?'*len(bolumler))})
-              AND u.referans_kodu IS NOT NULL AND u.referans_kodu != ''
-            GROUP BY u.referans_kodu""",
-            (tarih, _le.LOKASYON) + tuple(bolumler)).fetchall():
-        kn = _le.kanonik(r['ref'])
-        g = uretim.setdefault(kn, {'referans': r['ref'], 'uretim': 0, 'teyit': 0})
-        g['uretim'] += int(r['toplam'] or 0)
+    uretim = {k: {'referans': g['referans'], 'uretim': int(g['adet']), 'teyit': 0,
+                  'tk2': _le.LOKASYON in g['tesisler']}
+              for k, g in _le.teyide_esas_uretim(tarih).items()}
     for r in conn.execute(
             "SELECT referans, SUM(CAST(adet AS INTEGER)) tp FROM as400_teyit_log "
             "WHERE uretim_tarihi=? AND sonuc='ok' AND yil <> 'CO' "
             "GROUP BY referans", (tarih,)).fetchall():
-        kn = _le.kanonik(r['referans'])
-        g = uretim.setdefault(kn, {'referans': r['referans'], 'uretim': 0, 'teyit': 0})
+        kn = _le.birlestirme_anahtari(r['referans']).rstrip('-_')
+        g = uretim.setdefault(kn, {'referans': r['referans'], 'uretim': 0, 'teyit': 0, 'tk2': True})
         g['teyit'] += int(r['tp'] or 0)
     out = []
     for kn, g in uretim.items():
         fark = g['uretim'] - g['teyit']
+        if fark > 0 and not g.pop('tk2'):
+            continue            # TK1 plastik: eksik farkı normal kuyruk gönderir
+        g.pop('tk2', None)
         if fark != 0:
             out.append({**g, 'kanonik': kn, 'fark': fark})
     out.sort(key=lambda x: -abs(x['fark']))
@@ -971,7 +966,7 @@ def _mutabakat_uygula(conn, tarih, kullanici='oto-mutabakat'):
     harita = {}
     for kat, satirlar in gun.items():
         for r in satirlar:
-            kn = _le.kanonik(r.get('referans') or '')
+            kn = _le.birlestirme_anahtari(r.get('referans') or '').rstrip('-_')
             # Ara op ('X 1.op') ile ana ürün (X) aynı kanonik koda düşer; ERP farkı ana
             # ürünündür → ana ürün satırı tercih edilir (2026-12-01)
             if kn not in harita or (harita[kn][0] == 'ARAOP' and kat != 'ARAOP'):

@@ -532,7 +532,12 @@ def _teyit_gonder_calistir(conn, satirlar, kullanici, varsayilan_tarih='', zorla
                 teyit_ok = (once is not None and sonra is not None
                             and abs(sonra - once - adet) < 0.001)
                 kapanma_ok = (bayrak == 'A') or (sonra_durum == 70)
-                if not teyit_ok:
+                if not teyit_ok and _tr.get('durum') == 'mevcut':
+                    sonuc = 'hata'
+                    mesaj = (f'Bu launch\'a {adet} adet az önce zaten işlenmiş (hareket '
+                             f'{_tr.get("hareket_no") or "?"}) — ikinci satır YAZILMADI, ERP\'de fazla yok. '
+                             f'Gerçekten ikinci kez gerekiyorsa 30 dk sonra tekrar deneyin.')
+                elif not teyit_ok:
                     sonuc = 'hata'
                     mesaj += (f' ⚠ AMA launch teyitlisi beklendiği gibi artmadı '
                               f'(önce {once} sonra {sonra}) — ERP tarafını kontrol edin')

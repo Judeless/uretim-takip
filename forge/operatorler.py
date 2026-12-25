@@ -176,14 +176,22 @@ def operator_oturum_ac():
     lokasyon = (data.get('lokasyon') or request.args.get('lokasyon') or '').strip()
     if not op or not pin:
         return jsonify({'hata': 'operator_adi ve pin zorunlu'}), 400
-    # Ad listeden seçilmeyip yazılmış olabilir → kayıttaki yazılışına çevir (deneme kilidi de
-    # tek yazılış üzerinden sayılır; harf değiştirerek kilit aşılamaz)
-    hedef = _ad_esitle(op)
-    op = next((r['ad'] for r in get_db().execute("SELECT DISTINCT ad FROM operatorler").fetchall()
-               if _ad_esitle(r['ad']) == hedef), op)
+    # Listeden seçilen ad kayıtta aynen vardır, OLDUĞU GİBİ denenir. Elle yazılmışsa kayıttaki
+    # yazılış(lar)ına çevrilir (deneme kilidi de kayıtlı yazılıştan sayılır; harf değiştirerek
+    # aşılamaz). Aynı kişi iki yazılışla ve ayrı PIN'lerle kayıtlı olabilir ('İbrahim Nak' /
+    # 'İBRAHİM NAK'): seçilen adı öbürüne çevirmek doğru PIN'i reddettiriyordu (2026-12-25).
+    adlar = [r['ad'] for r in get_db().execute("SELECT DISTINCT ad FROM operatorler").fetchall()]
+    if op not in adlar:
+        hedef = _ad_esitle(op)
+        adlar = [a for a in adlar if _ad_esitle(a) == hedef] or [op]
+    else:
+        adlar = [op]
     # lokasyon verildiyse o tesisteki operatör; ÇOKLU BÖLÜM: aynı kişinin bölüm başına
     # satırı olabilir, herhangi birinin PIN'i tutarsa giriş başarılı (satırlar tek PIN paylaşır).
-    eslesen, hata = _operator_pin_dogrula(op, pin, lokasyon)
+    for op in adlar:
+        eslesen, hata = _operator_pin_dogrula(op, pin, lokasyon)
+        if not hata:
+            break
     if hata:
         return jsonify({'hata': hata[0]}), hata[1]
     g.telefon_tanindi = True        # forge/okuma.py: bu telefon ad listesini bundan sonra da görür

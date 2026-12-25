@@ -983,6 +983,55 @@ def gun_uretimi(tarih):
     return sonuc
 
 
+def teyide_esas_uretim(tarih):
+    """O gun ERP'ye girmesi gereken adetler: {birlestirme_anahtari: {referans, adet, tesisler}}.
+
+    ANA KUYRUKLA AYNI KURAL (op_kurali_uygula + ayni_isi_birlestir); AS400 okumaz.
+    NEDEN (2026-12-25): mutabakat ve 'uretimi asiyor mu' freni '1. op' ile '2. op'
+    adetlerini TOPLUYORDU. 10.300.0541W 25.11: 489 + 486 = 975 uretim sanildi, 486
+    teyitliyken 489 daha gonderildi; ERP'ye fazla stok girdi. 'Fazla teyit' listesi
+    de ayni toplami kullandigi icin bunu gostermiyordu.
+    Ara operasyon, kullanici o satira 'teyit ver' dediyse sayilir. Gunun yalniz ara
+    operasyonu varsa en yuksek operasyon adedi alinir (operasyonlar toplanmaz)."""
+    satirlar, ara = op_kurali_uygula(gun_uretimi(tarih))
+    out = {}
+
+    def ekle(anahtar, r, adet):
+        g = out.setdefault(anahtar, {'referans': r['referans'], 'adet': 0, 'tesisler': set()})
+        g['adet'] += adet
+        g['tesisler'].add(r.get('tesis') or 'TK2')
+
+    for r in ayni_isi_birlestir(satirlar):
+        if not r.get('teyit_disi'):
+            ekle(birlestirme_anahtari(r['referans']), r, r.get('adet') or 0)
+    ara = [r for r in ara if not r.get('teyit_disi')]
+    if not ara:
+        return out
+    conn = sqlite3.connect(URETIM_DB)
+    try:
+        ver = {k for (k,) in conn.execute(
+            "SELECT referans FROM as400_teyit_isaret WHERE kapsam='gun' AND durum='teyit_ver' "
+            "AND uretim_tarihi=?", (tarih,)).fetchall()}
+    except sqlite3.Error:
+        ver = set()
+    finally:
+        conn.close()
+    bekleyen = {}
+    for r in ara:
+        anahtar = birlestirme_anahtari(r['referans']).rstrip('-_')
+        op = isaret_anahtari(r['referans'])
+        if op in ver:
+            ekle(anahtar, r, r.get('adet') or 0)
+        else:
+            b = bekleyen.setdefault(anahtar, {}).setdefault(op, [r, 0])
+            b[1] += r.get('adet') or 0
+    for anahtar, oplar in bekleyen.items():
+        if anahtar not in out:
+            r, adet = max(oplar.values(), key=lambda x: x[1])
+            ekle(anahtar, r, adet)
+    return out
+
+
 def uretim_gecmisi(bas_tarih, son_tarih):
     """Kendi uretim kayitlarimizdan tarih bazli adet gecmisi (2026-07-20).
     Ayni-gun hareketlerin 'onceki gunun teyidi mi' sorusunu cevaplamak icin:
